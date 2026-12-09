@@ -1,0 +1,22 @@
+[project]
+name = "comfyui-director-chat"
+version = "1.0.0"
+description = "Director Chat: an LLM chat in a node that writes and directs prompts. Ready-made for MiniMax H3 (Ref2VA, I2V, T2V, Image, clip continuation with SimpleH3Chain); any model with your own system prompt. OpenRouter, OpenAI-compatible API, Ollama and local LLMs."
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = []
+classifiers = [
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+]
+
+[project.urls]
+Repository = "https://github.com/elgalardi/ComfyUI-Director-Chat"
+Documentation = "https://github.com/elgalardi/ComfyUI-Director-Chat#readme"
+"Bug Tracker" = "https://github.com/elgalardi/ComfyUI-Director-Chat/issues"
+
+[tool.comfy]
+PublisherId = "elgalardi"
+DisplayName = "Director Chat"
+Icon = "https://raw.githubusercontent.com/elgalardi/ComfyUI-Director-Chat/main/icon.svg"
+requires-comfyui = ">=0.30.0"

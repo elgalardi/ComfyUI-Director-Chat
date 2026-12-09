@@ -1,0 +1,217 @@
+# Director Chat
+
+A chat with an LLM inside a ComfyUI node that writes and directs prompts. The
+workflow pauses at the chat: talk the idea through, ask for prompts, and press
+**Use** on the card you want. Only that prompt goes on, and the workflow
+continues.
+
+It is made first for **MiniMax H3** video: ready-made system prompts for H3
+Ref2VA, I2V, T2V and Image, reference pictures sized for H3, and with
+[ComfyUI-SimpleH3Chain](https://github.com/elgalardi/ComfyUI-SimpleH3Chain)
+(Clip Bin, Previous Clip) it continues clips, runs whole sequences on its own
+and reviews them. With your own system prompt it directs prompts for any other
+model.
+
+Works with any LLM: OpenRouter, any OpenAI-compatible API, Ollama, a local Qwen
+or an LLM loaded from a CLIP.
+
+## Nodes
+
+All in the **Director Chat** category.
+
+- **Director Chat**: the chat, described below.
+- **Director Chat (Simple)**: the same chat with one conversation only (New
+  chat erases it, asks once) and plain reference picture inputs.
+- **LLM providers**: give the chat its `LLMMODEL`.
+  - `Director Chat — OpenRouter`: API key in the node or `OPENROUTER_API_KEY`.
+  - `Director Chat — LLM (API)`: any OpenAI-compatible chat-completions API.
+  - `Director Chat — Ollama (Local)`: a local Ollama vision model.
+  - `Director Chat — Qwen3-VL (Local ComfyUI)`: a local Qwen LLM.
+  - `Director Chat — LLM from CLIP (Local)`: a CLIP from any Load CLIP node
+    used as an LLM; it writes plain text and prompts are marked
+    `[PROMPT]…[/PROMPT]`.
+- **Director Chat — Prompt Preview**: shows a prompt without saving it and
+  passes it on.
+
+Keys belong in the provider node or the environment, never in a shared
+workflow. External providers can charge for use.
+
+**What is specific to MiniMax H3**: the H3 system prompts, the
+`picture_1…picture_9` outputs (sized for H3 Reference to Video) and everything
+that uses the Clip Bin of ComfyUI-SimpleH3Chain (🎞 Continue, Auto, Review, the
+clip sent as video, the prompts kept with each clip), which shows only when
+that pack is installed. Everything else works with any model.
+
+## Director Chat
+
+Three tabs:
+
+- **Chat**: the conversation and nine reference slots.
+  A slot opens a browser of ComfyUI/input: enter and leave folders, create
+  one (＋ Folder), upload pictures into the open folder (or drop them there),
+  search in it and below, and click a picture to use it; it reopens in the last
+  folder. 🗑 on a picture or a folder (asks first) moves it to
+  `input/_papelera`, emptied when ComfyUI starts, and empties the slots that
+  used it. Drop a file on a slot, drag slots to reorder, ✎ to label one for the
+  LLM; ✕ only takes it out of the chat, the file stays. The LLM
+  sees the slots as `<Picture N>` on every message and is told which picture
+  is new. Outputs `picture_1…picture_9` give the same pictures resized for
+  MiniMax H3 Reference to Video; empty slots give nothing.
+- **System**: the system prompt.
+- **Settings**: every switch, each with a line saying what it does:
+  Director's Craft, Adult realism, send the clip as video, reasoning, wait for
+  the chat and max tokens.
+
+### System prompts
+
+`system_preset` picks the system prompt:
+
+- **User**: your own text. The chat starts with an empty system prompt; the
+  one you paste decides what it is for and how its prompts are built.
+- Ready-made prompts from `system_prompts/`, written from MiniMax's official
+  H3 prompt guide: H3 Ref2VA (reference to video), H3 I2V (image to video,
+  also first/last frame), H3 T2V (text to video) and H3 Image (text to image
+  and edits). They are shown read-only. Drop a `.txt` in that folder and it
+  becomes another choice.
+
+**Director's Craft** (Settings tab, on by default) adds a directing manual after
+the system prompt for video: golden rules (one action and one camera move per
+shot, a visible end state for every action, behaviour instead of emotion
+words, what must not change repeated word for word, the speaker visible and
+the listener's mouth closed), staging, framing and camera, continuity across
+clips (180-degree line, screen direction, eyelines, persisting states),
+dialogue and performance, light and color, rhythm over several clips,
+intimate scenes and a diagnose-and-repair list that the Auto review leans on.
+It is left out with the H3 Image preset. It lives in `director_craft.txt`;
+edit it to make it yours.
+
+The node only adds how the chat works. Connect **Seconds per Scene** for
+video and the LLM is told the scene length.
+
+### Three ways to send
+
+- **💬 Chat** (Enter): just talk. The LLM answers in words and writes no
+  prompt; one it writes anyway is dropped.
+- **✦ Prompt** (Ctrl+Enter): asks for a prompt of a new scene.
+- **🎞 Continue** (shown when SimpleH3Chain is installed): asks for the next
+  clip's prompt, carrying on the newest Clip Bin clip without a cut. It sends
+  your message with frames of that clip, for the LLM only: four moments
+  across it and its last frame, each its own picture with its time, so it
+  keeps identities, outfits, place, light and look. The Clip Bin folder is
+  read from the workflow's Simple H3 Previous Clip or Clip Bin node.
+
+### Using prompts
+
+- Each prompt card has **Use** (a new scene) and **Continue**. Continue turns
+  on the `continue` output: with Simple H3 Previous Clip the run continues from
+  the newest clip of the Clip Bin. On the next message the LLM is told whether
+  the last prompt was used as a new scene or continued.
+- Sending or **Use** while nothing runs queues the workflow.
+- With `wait_for_chat` off, the last chosen prompt goes on without waiting
+  (for queuing several runs).
+- **Stop** or ComfyUI's Cancel ends a waiting chat.
+
+**Adult realism** (Settings, off by default) is for adult content between
+consenting adults. With it on, the LLM names intimate anatomy with precise
+anatomical terms instead of vague words (which make the video model
+improvise), describes what the camera sees (size and proportion, shape, skin
+tone, body hair, state), defines it once per character and repeats it word for
+word in every clip, and spells out visibility, framing, light, contact points
+and one movement at a time. It works with any preset and lives in
+`adult_craft.txt`. Fixed limits that the file cannot change always come with
+it: adults only (18+, adult features), consenting. Some LLMs with content
+filters may still soften it; a model trained for adult content renders it
+best.
+
+**Send the clip as video** (Settings, off by default): 🎞 Continue and the
+Auto review also send the clip itself, 480p with its sound, to LLMs that take
+video through OpenRouter or an OpenAI-compatible API (Gemini, for one). The
+LLM then sees motion, timing, lip-sync and who is speaking, which still frames
+cannot show. If the LLM refuses it, the frames are used and it says so once.
+Ollama and local LLMs always get the frames.
+
+### Auto
+
+The number under 🎞 Continue (0 = off) makes the chat write N clips alone:
+
+- **✦ Prompt with Auto N**: the first clip opens the story as a new scene
+  (no clip needed in the Bin); the other N-1 carry it on.
+- **🎞 Continue with Auto N**: all N clips carry on the newest Bin clip.
+
+Each turn it looks at the clip before (its frames), writes one prompt that
+carries on without a cut toward what you asked in the chat (the last one
+closes the story), sends it and, when the run ends, starts the next run.
+
+Anything you type while it runs goes into the next turn. It stops after N
+clips, with Stop, when the workflow fails or is cancelled, when no new clip
+reaches the Bin, or when the LLM writes no prompt.
+
+**Review** (the box under Auto) makes each turn check the newest clip first,
+on 8 moments and its last frame (9 separate pictures), for clear failures only: anatomy
+(hands, faces, bodies), the asked action not happening, a person's identity
+or outfit changing, broken video. The LLM starts its answer with
+`REVIEW: OK`, `REVIEW: REDO - <what is wrong>` or `REVIEW: STOP - <why>`:
+
+- OK: it writes the next prompt as usual.
+- REDO: the clip is moved to the Bin's `rejected` folder (with a .txt of the
+  problem and its prompt) and made again with a corrected prompt, from the
+  clip before it. Up to 2 corrected takes per clip; then it stops.
+- STOP: it cannot be fixed; the auto mode stops and says why.
+
+After the last clip one more turn checks it. The LLM sees still frames, not
+motion or sound, and with a fixed seed a corrected take can fail the same
+way: keep the seed on randomize.
+
+### Attachments
+
+Attach images to a message (📎, Ctrl+V, or drop on the chat) to show the LLM
+a result or an error. They are sent as `<Attachment N>`, never as reference
+pictures, and the LLM sees the images of the last 3 messages that have any.
+Attachments and clip frames live in `input/director_chat` and are deleted each time
+ComfyUI starts.
+
+### Chats
+
+The conversation is saved with the workflow. New chat keeps the current one
+under Previous chats (up to 20). 🗑 lists them so you tick the ones to delete.
+
+**⤓ Export** saves the chat to a `.json` file: the conversation, the prompts
+actually sent on (Use, Continue and Auto) in order, the system prompt and the
+reference pictures (by their file name in ComfyUI/input). **⤒ Import** loads
+it again in any workflow; the chat that was open goes to Previous chats.
+
+With SimpleH3Chain's Clip Bin, each clip keeps the chat prompt that made it
+(shown on its card), and a final saves the prompts of its clips, in order, in
+`<final>.prompts.txt` next to the video.
+
+### LLM answers
+
+Reasoning (Settings, off by default) lets the LLM think first, with at least 8000
+tokens of room. API and Ollama providers answer in JSON; H3 LLM from CLIP
+answers in plain text.
+
+### Outputs
+
+The chosen prompt (`edit_prompt`), `validation`, `usage_stats`,
+`continuous_scene_count`, `debug_request`, `raw_response` (the conversation
+as text), `picture_1…picture_9` and `continue`.
+
+## Install / update
+
+Clone this repository into ComfyUI's `custom_nodes` folder and restart
+ComfyUI; update with `git pull`. ComfyUI supplies the Python dependencies.
+
+Coming from ComfyUI-VisionPromptAssistant: Director Chat is its chat on its
+own. Workflows made with the old nodes (H3 Prompt Chat, the H3 LLM providers,
+Preview Vision Prompt) open with the Director Chat nodes automatically, with
+their settings. Both packs can stay installed while you move over.
+
+## Tests
+
+From the ComfyUI folder:
+
+```
+python custom_nodes/ComfyUI-Director-Chat/tests/test_prompt_chat.py
+```
+
+The other files in `tests/` run the same way.

@@ -1,0 +1,10 @@
+{
+  "DirectorChat": "Director Chat",
+  "DirectorChatSimple": "Director Chat (Simple)",
+  "DirectorChatPreview": "Director Chat — Prompt Preview",
+  "DirectorChatOpenRouter": "Director Chat — OpenRouter",
+  "DirectorChatLLMAPI": "Director Chat — LLM (API)",
+  "DirectorChatOllama": "Director Chat — Ollama (Local)",
+  "DirectorChatQwenLocal": "Director Chat — Qwen3-VL (Local ComfyUI)",
+  "DirectorChatLLMFromCLIP": "Director Chat — LLM from CLIP (Local)"
+}

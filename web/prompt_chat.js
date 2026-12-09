@@ -1,0 +1,2116 @@
+import { app } from "/scripts/app.js";
+import { api } from "/scripts/api.js";
+
+// Director Chat: the chat that lives inside the node. While the workflow waits at the node, messages go to the
+// server and the LLM answers; prompt cards have a Use button that sends that prompt down the workflow. While
+// nothing runs, Send and Use queue the workflow. The conversation is kept in the hidden chat_state widget.
+// DirectorChat keeps previous chats; DirectorChatSimple has one conversation that New chat erases.
+const NODES = {DirectorChat: {keepChats: true}, DirectorChatSimple: {keepChats: false}};
+const EVENT = "directorchat.state";
+const nodes = new Set();
+
+const STYLE = `
+.h3chat{display:flex;flex-direction:column;gap:6px;height:100%;box-sizing:border-box;font:12px/1.45 sans-serif;
+  color:var(--input-text,#ddd)}
+.h3chat-status{font-size:11px;opacity:.75;padding:0 2px}
+.h3chat-status.live{color:#7fd38f;opacity:1}
+.h3chat-status.busy{color:#e6c25a;opacity:1}
+.h3chat-log{flex:1;min-height:80px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:6px;
+  border-radius:6px;background:var(--comfy-input-bg,#222);border:1px solid var(--border-color,#444)}
+.h3chat-msg{max-width:92%;padding:6px 8px;border-radius:8px;white-space:pre-wrap;word-break:break-word}
+.h3chat-msg.user{align-self:flex-end;background:#2f4f7a}
+.h3chat-msg.assistant{align-self:flex-start;background:var(--comfy-menu-bg,#333)}
+.h3chat-msg.error{background:#6b2a2a}
+.h3chat-card{margin-top:6px;border:1px solid #5a7;border-radius:6px;overflow:hidden}
+.h3chat-card.chosen{border-color:#7fd38f;box-shadow:0 0 0 1px #7fd38f}
+.h3chat-card-text{padding:6px 8px;white-space:pre-wrap;outline:none;max-height:220px;overflow-y:auto;
+  background:rgba(0,0,0,.18)}
+.h3chat-card-bar{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 6px;
+  background:rgba(90,170,119,.18);font-size:11px}
+.h3chat-row{display:flex;gap:6px}
+.h3chat-input{flex:1;resize:none;height:54px;box-sizing:border-box;padding:6px;border-radius:6px;font:inherit;
+  color:inherit;background:var(--comfy-input-bg,#222);border:1px solid var(--border-color,#444)}
+.h3chat button{cursor:pointer;border:none;border-radius:6px;padding:5px 10px;font:inherit;color:#fff;background:#3b6ea8}
+.h3chat button.use{background:#2e8b57}
+.h3chat button.cont{background:#7a5a2e}
+.h3chat-auto-info{font-size:11px;opacity:.75}
+.h3chat-purge{border:1px solid #555;border-radius:4px;padding:4px;display:flex;flex-direction:column;gap:4px}
+.h3chat-purge-list{max-height:160px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;font-size:11px}
+.h3chat-purge-row{display:flex;align-items:center;gap:4px;cursor:pointer}
+.h3chat-purge-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.h3chat-settings{gap:10px;overflow-y:auto}
+.h3chat-option{display:flex;gap:8px;align-items:flex-start;padding:6px;border:1px solid #444;border-radius:6px;cursor:pointer}
+.h3chat-option input[type=checkbox]{margin-top:2px}
+.h3chat-option div{display:flex;flex-direction:column;gap:2px;font-size:11px}
+.h3chat-option span{opacity:.75}
+.h3chat-auto-row{font-size:11px;display:flex;align-items:center;gap:3px;justify-content:center;opacity:.85}
+.h3chat-auto{width:38px;font-size:11px;padding:1px 2px}
+.h3chat button.cont.main{background:#a8772e;box-shadow:0 0 0 2px #e0b060}
+.h3chat button.quiet{background:var(--comfy-menu-bg,#444)}
+.h3chat button:disabled{opacity:.45;cursor:default}
+.h3chat-saved{flex:1;min-width:0;padding:4px;border-radius:6px;font:inherit;color:inherit;
+  background:var(--comfy-input-bg,#222);border:1px solid var(--border-color,#444)}
+.h3chat-thumbs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px}
+.h3chat-thumbs img{max-width:140px;max-height:110px;border-radius:4px;display:block}
+.h3chat-pending{display:flex;flex-wrap:wrap;gap:6px}
+.h3chat-pending-item{position:relative}
+.h3chat-pending-item img{height:56px;border-radius:4px;display:block}
+.h3chat-pending-item button{position:absolute;top:2px;right:2px;padding:0 5px;font-size:10px}
+.h3chat-empty{opacity:.55;text-align:center;margin:auto;padding:10px}
+.h3chat{position:relative}
+.h3chat button.on{outline:2px solid #7fa8d8}
+.h3chat-clips{max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;scrollbar-width:thin}
+.h3chat-clip{display:flex;align-items:center;gap:6px;padding:1px 6px;border-radius:5px;background:var(--comfy-input-bg,#222);font-size:11px;flex-shrink:0}
+.h3chat-clip span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h3chat-clip button{padding:2px 8px;font-size:11px}
+.h3chat-clip.done span{opacity:.5;text-decoration:line-through}
+.h3chat-clip.next{outline:1px solid #e6c25a}
+.h3chat-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border-color,#444)}
+.h3chat-tab{cursor:pointer;padding:4px 12px;border-radius:6px 6px 0 0;opacity:.6;user-select:none}
+.h3chat-tab.on{opacity:1;background:var(--comfy-input-bg,#222);border:1px solid var(--border-color,#444);border-bottom:none}
+.h3chat-pane{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0}
+.h3chat-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.h3chat-tools label{display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap}
+.h3chat-tools select{flex:1;min-width:90px;padding:3px;border-radius:6px;font:inherit;color:inherit;
+  background:var(--comfy-input-bg,#222);border:1px solid var(--border-color,#444)}
+.h3chat-refs{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px}
+.h3chat-ref{position:relative;aspect-ratio:3/4;border-radius:5px;overflow:hidden;cursor:pointer;
+  background:var(--comfy-input-bg,#222);border:1px dashed var(--border-color,#555);display:flex;
+  align-items:center;justify-content:center;font-size:18px;opacity:.5}
+.h3chat-ref.full{border:1px solid #5a7;opacity:1}
+.h3chat-ref.next{opacity:.9;border-color:#7fa8d8}
+.h3chat-ref.over{outline:2px solid #e6c25a}
+.h3chat-ref img{width:100%;height:100%;object-fit:cover;display:block}
+.h3chat-ref .num{position:absolute;left:2px;top:2px;font-size:10px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.7)}
+.h3chat-ref .x{position:absolute;right:2px;top:2px;font-size:10px;padding:0 4px;border-radius:4px;background:rgba(120,30,30,.9);
+  display:none}
+.h3chat-ref .ed{position:absolute;right:2px;bottom:14px;font-size:10px;padding:0 4px;border-radius:4px;
+  background:rgba(40,70,120,.9);display:none}
+.h3chat-ref:hover .x,.h3chat-ref:hover .ed{display:block}
+.h3chat-ref .lab{position:absolute;left:0;right:0;bottom:0;font-size:9px;padding:1px 2px;background:rgba(0,0,0,.7);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.h3chat-picker{position:absolute;inset:28px 0 0 0;z-index:5;display:flex;flex-direction:column;gap:6px;padding:8px;
+  border-radius:6px;background:var(--comfy-menu-bg,#2a2a2a);border:1px solid var(--border-color,#555)}
+.h3chat-picker-grid{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));
+  grid-auto-rows:max-content;gap:6px;align-content:start}
+.h3chat-picker-grid figure{margin:0;cursor:pointer;border-radius:5px;overflow:hidden;background:#111}
+.h3chat-picker-grid figure:hover{outline:2px solid #7fa8d8}
+.h3chat-picker-grid img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block}
+.h3chat-picker-grid figure{position:relative}
+.h3chat-folder{display:flex;flex-direction:column;background:#1d2430 !important}
+.h3chat-folder-icon{aspect-ratio:3/4;display:flex;align-items:center;justify-content:center;font-size:34px}
+.h3chat-trash{position:absolute;top:2px;right:2px;padding:0 4px;font-size:11px;line-height:16px;opacity:0;background:#000a;border:none;border-radius:4px;cursor:pointer}
+.h3chat-picker-grid figure:hover .h3chat-trash{opacity:1}
+.h3chat-trash:hover{background:#a33}
+.h3chat-crumbs{font-size:11px;opacity:.85}
+.h3chat-crumb{cursor:pointer;text-decoration:underline}
+.h3chat-picker button.danger{background:#a33;color:#fff}
+.h3chat-picker-grid figcaption{font-size:9px;padding:1px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h3chat-field{display:flex;flex-direction:column;gap:3px;font-size:11px}
+.h3chat-field textarea{flex:1;min-height:200px;resize:none;padding:6px;border-radius:6px;font:11px/1.4 monospace;
+  color:inherit;background:var(--comfy-input-bg,#222);border:1px solid var(--border-color,#444)}
+.h3chat-field input[type=number],.h3chat-picker input[type=text],.h3chat-ref-label,.h3chat-script-tone{padding:4px;border-radius:6px;
+  font:inherit;color:inherit;background:var(--comfy-input-bg,#222);border:1px solid var(--border-color,#444)}
+.h3chat-viewer{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.92);display:flex;flex-direction:column;
+  font:12px/1.4 sans-serif;color:#eee;user-select:none}
+.h3chat-viewer-stage{flex:1;position:relative;overflow:hidden;cursor:grab}
+.h3chat-viewer-stage.drag{cursor:grabbing}
+.h3chat-viewer-stage img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;image-rendering:auto}
+.h3chat-viewer-bar{display:flex;gap:8px;align-items:center;padding:6px 10px;background:#111}
+.h3chat-viewer-bar .cap{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h3chat-viewer-bar button{padding:3px 10px;border-radius:6px;border:1px solid #555;background:#2a2a2a;color:#eee;cursor:pointer}
+.h3chat-viewer-bar button.go{background:#2f6b3f;border-color:#5a7}
+.h3chat-viewer-nav{position:absolute;top:50%;transform:translateY(-50%);font-size:28px;padding:10px 14px;cursor:pointer;
+  background:rgba(0,0,0,.4);border-radius:8px;z-index:1}
+.h3chat-viewer-nav:hover{background:rgba(255,255,255,.15)}
+.h3chat-zoom{position:absolute;right:2px;bottom:2px;font-size:10px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.75);
+  display:none;cursor:zoom-in}
+.h3chat-ref:hover .h3chat-zoom,.h3chat-picker-grid figure:hover .h3chat-zoom{display:block}
+.h3chat-ref .h3chat-zoom{bottom:auto;top:16px}
+.h3chat-thumbs img,.h3chat-pending-item img{cursor:zoom-in}
+`;
+
+function addStyle() {
+    if (document.getElementById("h3chat-style")) return;
+    const style = document.createElement("style");
+    style.id = "h3chat-style";
+    style.textContent = STYLE;
+    document.head.appendChild(style);
+}
+
+function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+}
+
+// Image viewer (🔍): fit to the window, wheel to zoom at the cursor, drag to move, double click for 100 %,
+// ← → between the pictures, Esc or a click outside to close. items: [{url, caption}]; action: {label, run(index)}.
+function openViewer(items, start = 0, action = null) {
+    if (!items?.length) return;
+    document.querySelector(".h3chat-viewer")?.remove();
+    let index = Math.max(0, Math.min(start, items.length - 1));
+    let scale = 1, fit = 1, x = 0, y = 0;
+    const box = el("div", "h3chat-viewer");
+    const stage = el("div", "h3chat-viewer-stage");
+    const img = el("img");
+    img.draggable = false;
+    stage.appendChild(img);
+    const bar = el("div", "h3chat-viewer-bar");
+    const cap = el("span", "cap");
+    const zoomEl = el("span", "", "");
+    const fitBtn = el("button", "", say("Ajustar", "Fit"));
+    const realBtn = el("button", "", "100 %");
+    const openBtn = el("button", "", say("Abrir en pestaña", "Open in tab"));
+    const closeBtn = el("button", "", "✕");
+    bar.append(cap, zoomEl, fitBtn, realBtn, openBtn);
+    let useBtn = null;
+    if (action) {
+        useBtn = el("button", "go", action.label);
+        bar.appendChild(useBtn);
+    }
+    bar.appendChild(closeBtn);
+    const prev = el("div", "h3chat-viewer-nav", "‹");
+    const next = el("div", "h3chat-viewer-nav", "›");
+    prev.style.left = "10px";
+    next.style.right = "10px";
+    if (items.length > 1) stage.append(prev, next);
+    box.append(stage, bar);
+    document.body.appendChild(box);
+
+    const apply = () => {
+        img.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+        zoomEl.textContent = `${Math.round(scale * 100)} %`;
+    };
+    const fitNow = () => {
+        const w = img.naturalWidth || 1, h = img.naturalHeight || 1;
+        const sw = stage.clientWidth, sh = stage.clientHeight;
+        fit = Math.min(sw / w, sh / h, 1);
+        scale = fit;
+        x = (sw - w * scale) / 2;
+        y = (sh - h * scale) / 2;
+        apply();
+    };
+    const zoomAt = (factor, cx, cy) => {
+        const s = Math.max(Math.min(fit, 0.1), Math.min(scale * factor, 8));
+        x = cx - (cx - x) * (s / scale);
+        y = cy - (cy - y) * (s / scale);
+        scale = s;
+        apply();
+    };
+    const show = () => {
+        const item = items[index];
+        cap.textContent = (items.length > 1 ? `${index + 1}/${items.length} · ` : "") + (item.caption || "");
+        img.onload = () => {
+            cap.textContent += ` · ${img.naturalWidth}×${img.naturalHeight}`;
+            fitNow();
+        };
+        img.src = item.url;
+        prev.style.visibility = index > 0 ? "" : "hidden";
+        next.style.visibility = index < items.length - 1 ? "" : "hidden";
+    };
+    const go = step => {
+        const to = index + step;
+        if (to < 0 || to >= items.length) return;
+        index = to;
+        show();
+    };
+    const close = () => {
+        document.removeEventListener("keydown", onKey, true);
+        window.removeEventListener("resize", fitNow);
+        box.remove();
+    };
+    const onKey = e => {
+        if (e.key === "Escape") close();
+        else if (e.key === "ArrowLeft") go(-1);
+        else if (e.key === "ArrowRight") go(1);
+        else if (e.key === "+" || e.key === "=") zoomAt(1.25, stage.clientWidth / 2, stage.clientHeight / 2);
+        else if (e.key === "-") zoomAt(0.8, stage.clientWidth / 2, stage.clientHeight / 2);
+        else if (e.key === "0") fitNow();
+        else return;
+        e.preventDefault();
+        e.stopPropagation();
+    };
+    document.addEventListener("keydown", onKey, true);
+    window.addEventListener("resize", fitNow);
+    stage.addEventListener("wheel", e => {
+        e.preventDefault();
+        e.stopPropagation();
+        const r = stage.getBoundingClientRect();
+        zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top);
+    }, {passive: false});
+    let drag = null, moved = false;
+    stage.addEventListener("pointerdown", e => {
+        if (e.target === prev || e.target === next) return;
+        drag = {sx: e.clientX, sy: e.clientY, x, y};
+        moved = false;
+        stage.classList.add("drag");
+        stage.setPointerCapture(e.pointerId);
+    });
+    stage.addEventListener("pointermove", e => {
+        if (!drag) return;
+        if (Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) > 3) moved = true;
+        x = drag.x + e.clientX - drag.sx;
+        y = drag.y + e.clientY - drag.sy;
+        apply();
+    });
+    stage.addEventListener("pointerup", e => {
+        const wasDrag = drag;
+        drag = null;
+        stage.classList.remove("drag");
+        // A plain click outside the picture closes the viewer.
+        if (wasDrag && !moved && e.target === stage) close();
+    });
+    stage.addEventListener("dblclick", e => {
+        const r = stage.getBoundingClientRect();
+        if (Math.abs(scale - 1) < 0.01) fitNow();
+        else zoomAt(1 / scale, e.clientX - r.left, e.clientY - r.top);
+    });
+    prev.onclick = e => { e.stopPropagation(); go(-1); };
+    next.onclick = e => { e.stopPropagation(); go(1); };
+    fitBtn.onclick = fitNow;
+    realBtn.onclick = () => zoomAt(1 / scale, stage.clientWidth / 2, stage.clientHeight / 2);
+    openBtn.onclick = () => window.open(items[index].url, "_blank");
+    closeBtn.onclick = close;
+    if (useBtn) useBtn.onclick = () => { close(); action.run(index); };
+    show();
+}
+
+function zoomButton(open) {
+    const z = el("span", "h3chat-zoom", "🔍");
+    z.title = say("Ver en grande", "View large");
+    z.onclick = e => {
+        e.stopPropagation();
+        open();
+    };
+    return z;
+}
+
+function readState(node) {
+    try {
+        const data = JSON.parse(node.h3chat.stateWidget?.value || "{}");
+        return {messages: Array.isArray(data.messages) ? data.messages : [], chosen: data.chosen || "", go: !!data.go,
+                archive: Array.isArray(data.archive) ? data.archive : [], seen: Array.isArray(data.seen) ? data.seen : [],
+                cont: !!data.cont, used: data.used && typeof data.used === "object" ? data.used : null,
+                sequence: Array.isArray(data.sequence) ? data.sequence : []};
+    } catch {
+        return {messages: [], chosen: "", go: false, archive: [], seen: [], cont: false, used: null, sequence: []};
+    }
+}
+
+function writeState(node, state) {
+    const w = node.h3chat.stateWidget;
+    if (!w) return;
+    w.value = JSON.stringify({messages: state.messages || [], chosen: state.chosen || "", go: !!state.go,
+                              archive: state.archive || [], seen: state.seen || [], cont: !!state.cont,
+                              used: state.used || null, sequence: state.sequence || []});
+    w.callback?.(w.value);
+    node.graph?.setDirtyCanvas?.(true, false);
+}
+
+function widget(node, name) {
+    return node.widgets?.find(w => w.name === name);
+}
+
+function hideWidget(w) {
+    if (!w) return;
+    w.hidden = true;
+    w.computeSize = () => [0, -4];
+    if (w.element) w.element.style.display = "none";
+    if (w.inputEl) w.inputEl.style.display = "none";
+    w.options = {...(w.options || {}), hidden: true};
+}
+
+async function post(node, action, text = "", images = undefined, extra = {}) {
+    const system = widget(node, "system_prompt")?.value;
+    const systemPreset = widget(node, "system_preset")?.value;
+    const reasoning = widget(node, "reasoning")?.value;
+    const directorCraft = widget(node, "director_craft")?.value;
+    const sendVideo = widget(node, "send_video")?.value;
+    const adultRealism = widget(node, "adult_realism")?.value;
+    const references = node.h3chat.full ? readRefs(node) : undefined;
+    const script = node.h3chat.full && widget(node, "script") ? readScript(node) : undefined;
+    try {
+        const r = await api.fetchApi("/directorchat/action", {
+            method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({node: node.h3chat.execId, action, text, system, system_preset: systemPreset, director_craft: directorCraft, adult_realism: adultRealism, send_video: sendVideo, reasoning, images, references, script,
+                                  ...extra}),
+        });
+        const data = await r.json();
+        if (!data.ok) setStatus(node, "idle", data.error || "the chat is not running");
+        return !!data.ok;
+    } catch (error) {
+        setStatus(node, "idle", String(error));
+        return false;
+    }
+}
+
+async function queueRun() {
+    try {
+        await app.queuePrompt(0, 1);
+    } catch (error) {
+        console.error("[Director Chat] could not queue the workflow", error);
+    }
+}
+
+function setStatus(node, status, note = "") {
+    const ui = node.h3chat;
+    ui.status = status;
+    const text = {
+        waiting: "● Live: the workflow is waiting for you. Write, or press Use on a prompt.",
+        thinking: "● The LLM is writing…",
+        done: "✓ Prompt sent. The workflow continues.",
+        stopped: "Chat stopped.",
+        idle: "Not running. Send or Use will start the workflow.",
+        queued: "▶ Workflow queued.",
+    }[status] || status;
+    const live = status === "waiting" || status === "thinking";
+    const fresh = ui.newPictures?.length ? ` · new: ${ui.newPictures.map(n => `Picture ${n}`).join(", ")}` : "";
+    const pictures = ui.full ? (fresh ? ` ·${fresh.slice(2)}` : "")
+        : live && ui.pictures != null
+            ? ` · 📷 ${ui.pictures} picture(s) in this run (to change them: Stop, then send again)` : "";
+    const chain = !ui.chain ? "" : (ui.chain.step > ui.chain.total ? " · ▶ Auto final check"
+        : ` · ▶ Auto ${ui.chain.step}/${ui.chain.total}`) + (ui.chain?.review ? " · review" : "")
+        + (ui.chain?.retry ? ` · retry ${ui.chain.retry}` : "");
+    ui.statusEl.textContent = (note ? `${text} (${note})` : text) + pictures + chain;
+    ui.statusEl.className = "h3chat-status" + (status === "waiting" ? " live" : status === "thinking" ? " busy" : "");
+    const busy = status === "thinking";
+    ui.send.disabled = busy;
+    ui.fresh.disabled = busy;
+    ui.saved.disabled = busy || ui.saved.options.length < 2;
+    ui.purge.disabled = ui.saved.options.length < 2;
+    ui.stop.style.display = status === "waiting" || status === "thinking" || ui.chain ? "" : "none";
+    for (const b of ui.log.querySelectorAll("button.use")) b.disabled = busy;
+}
+
+function render(node) {
+    const ui = node.h3chat;
+    const state = readState(node);
+    ui.saved.replaceChildren(el("option", "", state.archive.length ? `Previous chats (${state.archive.length})` : "No previous chats"));
+    ui.saved.options[0].value = "";
+    state.archive.forEach((chat, index) => {
+        const option = el("option", "", `${chat.title || "(empty)"} · ${(chat.messages || []).length} msg`);
+        option.value = String(index);
+        ui.saved.appendChild(option);
+    });
+    ui.saved.value = "";
+    ui.saved.disabled = !state.archive.length;
+    const atBottom = ui.log.scrollHeight - ui.log.scrollTop - ui.log.clientHeight < 40;
+    ui.log.replaceChildren();
+    if (!state.messages.length) {
+        ui.log.appendChild(el("div", "h3chat-empty", "Write your idea below. Ask for the prompt when it is ready."));
+    }
+    state.messages.forEach(message => {
+        const bubble = el("div", `h3chat-msg ${message.role}${message.error ? " error" : ""}`);
+        if (message.images?.length) {
+            const strip = el("div", "h3chat-thumbs");
+            const shown = message.images.map(image => ({
+                url: api.apiURL(`/view?${new URLSearchParams({filename: image.name,
+                    subfolder: image.subfolder || "director_chat", type: "input"})}`),
+                caption: image.name}));
+            shown.forEach((item, at) => {
+                const img = el("img");
+                img.src = item.url;
+                img.title = `${item.caption}\n${say("Clic para verla en grande", "Click to view it large")}`;
+                img.onclick = () => openViewer(shown, at);
+                strip.appendChild(img);
+            });
+            bubble.appendChild(strip);
+        }
+        if (message.text) bubble.appendChild(el("div", "", message.error ? `⚠ ${message.text}` : message.text));
+        (message.prompts || []).forEach((prompt, index) => {
+            const card = el("div", "h3chat-card" + (prompt === state.chosen ? " chosen" : ""));
+            const body = el("div", "h3chat-card-text", prompt);
+            body.contentEditable = "true";
+            body.title = "You can edit the prompt before using it.";
+            const bar = el("div", "h3chat-card-bar");
+            const chosen = prompt === state.chosen ? (state.cont ? " · continued" : " · chosen") : "";
+            const clip = Number(message.clips?.[index] || 0);
+            bar.appendChild(el("span", "", (clip ? `Clip ${clip} · ` : "") + `Prompt ${index + 1}` + chosen));
+            const actions = el("div", "h3chat-row");
+            if (ui.full) {  // Continue on the left, Use (the main action) always on the right
+                const cont = el("button", "use cont" + (message.continuous ? " main" : ""), "Continue ⤳");
+                cont.title = "Send this prompt as a continuation: the clip starts where the newest clip of the Clip Bin ended.";
+                cont.onclick = () => usePrompt(node, body.innerText.trim(), true, clip);
+                actions.appendChild(cont);
+            }
+            const use = el("button", "use", "Use ▶");
+            use.title = "Send this prompt down the workflow as a new scene.";
+            use.onclick = () => usePrompt(node, body.innerText.trim(), false, clip);
+            actions.appendChild(use);
+            bar.appendChild(actions);
+            card.append(body, bar);
+            bubble.appendChild(card);
+        });
+        ui.log.appendChild(bubble);
+    });
+    if (atBottom || ui.forceBottom) ui.log.scrollTop = ui.log.scrollHeight;
+    ui.forceBottom = false;
+    if (ui.full) {
+        syncTools(node);
+        renderRefs(node);
+        renderScript(node);
+    }
+    setStatus(node, ui.status, ui.note);
+}
+
+// Images attached in the chat go to ComfyUI/input/h3_chat; the message keeps their names.
+async function uploadAttachments(node) {
+    const ui = node.h3chat;
+    const images = [];
+    for (const item of ui.pending) {
+        if (item.uploaded) {
+            images.push(item.uploaded);
+            continue;
+        }
+        const form = new FormData();
+        form.append("image", item.file, item.file.name);
+        form.append("subfolder", "director_chat");
+        form.append("type", "input");
+        const r = await api.fetchApi("/upload/image", {method: "POST", body: form});
+        if (r.status !== 200) throw new Error(`could not upload ${item.file.name} (${r.status})`);
+        const data = await r.json();
+        item.uploaded = {name: data.name, subfolder: "director_chat"};
+        images.push(item.uploaded);
+    }
+    return images;
+}
+
+function addAttachments(node, files) {
+    const ui = node.h3chat;
+    if (!ui.full) return;
+    let n = 0;
+    for (const file of files || []) {
+        if (!file?.type?.startsWith("image/") || ui.pending.length >= 8) continue;
+        const ext = (file.type.split("/")[1] || "png").replace("jpeg", "jpg").replace(/[^a-z0-9]/gi, "");
+        const named = new File([file], `chat_${Date.now()}_${n++}.${ext}`, {type: file.type});
+        ui.pending.push({file: named, url: URL.createObjectURL(named)});
+    }
+    renderPending(node);
+}
+
+function renderPending(node) {
+    const ui = node.h3chat;
+    ui.pendingEl.replaceChildren();
+    ui.pendingEl.style.display = ui.pending.length ? "" : "none";
+    ui.pending.forEach((item, index) => {
+        const box = el("div", "h3chat-pending-item");
+        const img = el("img");
+        img.src = item.url;
+        img.title = say("Clic para verla en grande", "Click to view it large");
+        img.onclick = () => openViewer(ui.pending.map(p => ({url: p.url, caption: p.file.name})), index);
+        const remove = el("button", "quiet", "✕");
+        remove.title = "Remove this image.";
+        remove.onclick = () => {
+            URL.revokeObjectURL(item.url);
+            ui.pending.splice(index, 1);
+            renderPending(node);
+        };
+        box.append(img, remove);
+        ui.pendingEl.appendChild(box);
+    });
+}
+
+function clearPending(node) {
+    const ui = node.h3chat;
+    for (const item of ui.pending) URL.revokeObjectURL(item.url);
+    ui.pending = [];
+    renderPending(node);
+}
+
+// Send 🎞 needs SimpleH3Chain's Clip Bin: its folder is read from Simple H3 Previous Clip or Clip Bin in the graph
+const BIN_NODES = ["SimpleH3PreviousClip", "SimpleH3ClipBin"];
+
+function binName(node) {
+    const nodes = [...(app.graph?._nodes || []), ...(node.graph && node.graph !== app.graph ? node.graph._nodes || [] : [])];
+    for (const type of BIN_NODES) {
+        const found = nodes.find(n => n.type === type || n.comfyClass === type);
+        const value = found?.widgets?.find(w => w.name === "bin_name")?.value;
+        if (value) return String(value);
+    }
+    return null;
+}
+
+// mode: the button pressed: "chat" (words only), "prompt" (a new scene), "continue" (Continuar: the next clip)
+async function sendMessage(node, continuous = false, chain = null, mode = null) {
+    const ui = node.h3chat;
+    let text = ui.input.value.trim();
+    if (chain && (ui.status === "thinking" || ui.uploading)) return;
+    if ((!text && !ui.pending.length && !continuous && !chain) || ui.status === "thinking" || ui.uploading) return;
+    if (chain && !continuous) text = `▶ Auto 1/${chain.total}` + (text ? ` · ${text}` : "");  // Prompt + Auto: the opening
+    let frames = null;
+    let clipImages = [];
+    if (continuous) {
+        const bin = binName(node);
+        if (!bin) {
+            if (continuous !== "try") {
+                setStatus(node, ui.status, "🎞 Continue needs a Simple H3 Previous Clip or Clip Bin node in the workflow.");
+                return;
+            }
+        }
+        ui.uploading = true;
+        setStatus(node, ui.status, "Reading the last clip…");
+        try {
+            const r = await api.fetchApi("/directorchat/clip_frames", {
+                method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({bin_name: bin, review: !!chain?.review,
+                                                                                         video: !!widget(node, "send_video")?.value})});
+            const data = await r.json();
+            if (!data.ok) throw new Error(data.error || "could not read the last clip");
+            if (chain && chain.clip && data.clip === chain.clip) {
+                throw new Error(SPANISH ? `no llegó un clip nuevo al Clip Bin (el último sigue siendo ${data.clip})`
+                                        : `no new clip reached the Clip Bin (the newest is still ${data.clip})`);
+            }
+            if (chain) chain.clip = data.clip;
+            clipImages = data.images;
+            frames = {clip: data.clip, times: data.times};
+            if (data.video) frames.video = data.video;
+            if (data.video_error) setStatus(node, ui.status, `video: ${data.video_error} (frames only)`);
+        } catch (error) {
+            if (chain) {
+                ui.uploading = false;
+                stopChain(node, error.message || String(error));
+                return;
+            }
+            if (continuous !== "try") {
+                setStatus(node, ui.status, `🎞: ${error.message || error}`);
+                return;
+            }  // writing a clip: without a clip to look at, it is asked as a normal message
+        } finally {
+            ui.uploading = false;
+        }
+        text = chain ? (chain.step > chain.total ? "▶ Auto · final check" : `▶ Auto ${chain.step}/${chain.total}`)
+                + (chain.retry ? ` · retry ${chain.retry}` : "") + (text ? ` · ${text}` : "")
+            : text || SAY.fromClip;  // (a "try" without frames keeps its own text)
+    }
+    ui.forceBottom = true;
+    let images = [];
+    if (ui.pending.length) {
+        ui.uploading = true;
+        try {
+            images = await uploadAttachments(node);
+        } catch (error) {
+            setStatus(node, ui.status, String(error.message || error));
+            return;
+        } finally {
+            ui.uploading = false;
+        }
+    }
+    images = images.concat(clipImages);  // the clip's frames always come last
+    if (ui.status === "waiting") {
+        const extra = frames ? {frames} : {};
+        if (mode && !chain) extra.mode = mode;
+        if (chain) {
+            extra.auto = {step: chain.step, total: chain.total, review: chain.review, retry: chain.retry,
+                          bin: binName(node), clip: chain.clip, fresh: !!chain.fresh,
+                          opening: !!chain.fresh && chain.step === 2};
+            chain.phase = "asking";
+            chain.thought = false;
+        }
+        if (await post(node, "send", text, images, extra)) {
+            ui.input.value = "";
+            clearPending(node);
+        } else if (chain) {
+            stopChain(node, SPANISH ? "no se pudo enviar el mensaje" : "the message could not be sent");
+        }
+        return;
+    }
+    clearPending(node);
+    await queueWithMessage(node, text, images, frames, mode);
+}
+
+// Send 🎞 with Auto N: the chat writes N clips alone. Each turn it looks at the newest Clip Bin clip, writes the next
+// prompt (always carrying on without a cut) and sends it; when the run ends the next run starts and it goes again.
+function autoCount(node) {
+    const n = parseInt(node.h3chat.autoEl?.value, 10);
+    return Number.isFinite(n) ? Math.max(0, Math.min(AUTO_MAX, n)) : 0;
+}
+
+// fresh: started with ✦ Prompt: the first clip is a new scene, the others continue it. Otherwise (🎞 Continuar)
+// every clip continues the newest Clip Bin clip.
+function startChain(node, fresh = false) {
+    const ui = node.h3chat;
+    if (ui.chain || ui.status === "thinking" || ui.uploading) return;
+    const total = autoCount(node);
+    if (!total) { sendMessage(node, !fresh, null, fresh ? "prompt" : "continue"); return; }
+    if (!binName(node)) {
+        setStatus(node, ui.status, "🎞 Continue needs a Simple H3 Previous Clip or Clip Bin node in the workflow.");
+        return;
+    }
+    ui.chain = {step: 1, total, clip: null, phase: "next", thought: false, review: !!ui.reviewEl?.checked, retry: 0,
+                redo: false, fresh};
+    if (ui.status === "waiting") {
+        sendMessage(node, !fresh, ui.chain);
+    } else {
+        setStatus(node, "queued");
+        queueRun();  // the run starts, the chat waits, and the first auto turn is sent from there
+    }
+}
+
+function stopChain(node, why = "") {
+    const ui = node.h3chat;
+    if (!ui.chain) return;
+    ui.chain = null;
+    setStatus(node, ui.status, (SPANISH ? "auto detenido" : "auto stopped") + (why ? `: ${why}` : ""));
+}
+
+function chainState(node, status, messages = []) {
+    const ui = node.h3chat;
+    const chain = ui.chain;
+    if (!chain) return;
+    if (status === "stopped") return stopChain(node);
+    if (status === "thinking" && chain.phase === "asking") chain.thought = true;
+    else if (status === "done" && chain.phase === "asking") {
+        chain.phase = "running";
+        const last = [...messages].reverse().find(m => m.role === "assistant" && m.prompts?.length);
+        chain.redo = last?.review?.verdict === "redo";  // the clip was rejected: this part is made again
+        if (last) recordUse(node, last.prompts[0], true);
+    }
+    else if (status === "waiting" && chain.phase === "next") {
+        chain.phase = "sending";
+        const opening = chain.fresh && chain.step === 1 && !chain.retry;  // Prompt + Auto: no clip to look at yet
+        setTimeout(() => { if (ui.chain === chain) sendMessage(node, !opening, chain); }, 300);
+    } else if (status === "waiting" && chain.phase === "asking" && chain.thought) {
+        const last = messages[messages.length - 1];  // the LLM's answer: done follows, unless it failed
+        const said = String(last?.text || "");
+        if (last?.role === "assistant" && said.startsWith("✓ Auto finished")) {
+            ui.chain = null;
+            setStatus(node, status, SPANISH ? `auto terminado: ${chain.total} clip(s), revisados` : `auto done: ${chain.total} clip(s), reviewed`);
+        } else if (last?.role === "assistant" && (last.error || said.startsWith("■ Auto stopped"))) {
+            stopChain(node, said.startsWith("■ Auto stopped: ") ? said.slice(16) :
+                (SPANISH ? "el LLM no escribió un prompt" : "the LLM wrote no prompt"));
+        }
+    }
+}
+
+async function queueWithMessage(node, text, images = [], frames = null, mode = null) {
+    const ui = node.h3chat;
+    const state = readState(node);
+    const message = images.length ? {role: "user", text, images} : {role: "user", text};
+    if (frames && images.length) message.frames = frames;
+    if (mode) message.mode = mode;
+    state.messages.push(message);
+    state.go = false;
+    writeState(node, state);
+    ui.input.value = "";
+    ui.status = "queued";
+    ui.note = "";
+    render(node);
+    await queueRun();
+}
+
+// The prompts actually sent on (Use, Continue or Auto), in order: saved with the chat and in its export.
+function recordUse(node, text, cont) {
+    const state = readState(node);
+    state.sequence.push({prompt: text, continue: !!cont, at: new Date().toISOString()});
+    writeState(node, state);
+}
+
+async function usePrompt(node, text, cont = false, clip = 0) {
+    if (!text) return;
+    const ui = node.h3chat;
+    recordUse(node, text, cont);
+    if (ui.status === "waiting") {
+        const state = readState(node);
+        state.cont = cont;
+        writeState(node, state);
+        await post(node, "use", text, undefined, {continue: cont, clip});
+        return;
+    }
+    if (ui.full && clip) markClip(node, clip, true);  // the run starts now: the clip is done
+    const state = readState(node);
+    state.chosen = text;
+    state.cont = cont;
+    state.used = {continue: cont};  // told to the LLM on the next message
+    state.go = true;
+    writeState(node, state);
+    ui.status = "queued";
+    ui.note = "with the chosen prompt";
+    render(node);
+    await queueRun();
+    state.go = false;  // the queued run already carries the flag
+    writeState(node, state);
+}
+
+const MAX_SAVED = 20;
+
+function title(messages) {
+    const first = messages.find(m => m.role === "user")?.text || "(empty)";
+    const short = first.replace(/\s+/g, " ").trim();
+    return short.length > 48 ? short.slice(0, 47) + "…" : short;
+}
+
+// Puts `next` in place of the current chat; the current one (if it has messages) is saved at the top of the list.
+async function swapChat(node, next, archive) {
+    const state = readState(node);
+    if (state.messages.length && node.h3chat.keepChats) {
+        archive.unshift({title: title(state.messages), messages: state.messages, chosen: state.chosen,
+                         sequence: state.sequence});
+    }
+    const waiting = node.h3chat.status === "waiting";
+    writeState(node, {messages: next.messages, chosen: next.chosen || "", go: false, archive: archive.slice(0, MAX_SAVED),
+                      seen: state.seen, cont: false, used: null, sequence: next.sequence || []});
+    render(node);
+    if (waiting) await post(node, "replace", JSON.stringify({messages: next.messages, chosen: next.chosen || ""}));
+}
+
+function newChat(node) {
+    const ui = node.h3chat;
+    if (ui.status === "thinking") return;
+    if (!readState(node).messages.length) return;
+    if (!ui.keepChats && ui.fresh.dataset.armed !== "1") {  // Simple: New chat erases, so it asks once
+        ui.fresh.dataset.armed = "1";
+        ui.fresh.textContent = "Erase chat?";
+        setTimeout(() => { ui.fresh.dataset.armed = ""; ui.fresh.textContent = "New chat"; }, 3000);
+        return;
+    }
+    ui.fresh.dataset.armed = "";
+    ui.fresh.textContent = "New chat";
+    swapChat(node, {messages: [], chosen: ""}, ui.keepChats ? readState(node).archive : []);
+}
+
+function openSaved(node, index) {
+    if (node.h3chat.status === "thinking") return;
+    const archive = readState(node).archive;
+    const [saved] = archive.splice(index, 1);
+    if (saved) swapChat(node, {messages: saved.messages || [], chosen: saved.chosen || "", sequence: saved.sequence || []},
+                        archive);
+}
+
+// ---- Export / import: the whole chat as a .json file, to load it again in any workflow ----
+const EXPORT_FORMAT = "h3_prompt_chat";
+const EXPORT_SETTINGS = ["system_preset", "system_prompt", "references", "reasoning", "max_tokens", "director_craft",
+                         "adult_realism", "send_video"];
+
+function exportChat(node) {
+    const state = readState(node);
+    if (!state.messages.length) return;
+    const settings = {};
+    for (const name of EXPORT_SETTINGS) {
+        const w = widget(node, name);
+        if (w) settings[name] = w.value;
+    }
+    const data = {format: EXPORT_FORMAT, version: 1, saved: new Date().toISOString(), title: title(state.messages),
+                  messages: state.messages, chosen: state.chosen, sequence: state.sequence, settings};
+    const stamp = data.saved.slice(0, 16).replace(/[T:]/g, "-");
+    const name = `H3Chat_${stamp}_${title(state.messages).replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "_").slice(0, 40)}.json`;
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type: "application/json"}));
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    setTimeout(() => { URL.revokeObjectURL(link.href); link.remove(); }, 1000);
+    setStatus(node, node.h3chat.status, `exported ${name}`);
+}
+
+async function importChat(node, file) {
+    const ui = node.h3chat;
+    if (ui.status === "thinking") return;
+    let data;
+    try {
+        data = JSON.parse(await file.text());
+        if (data?.format !== EXPORT_FORMAT || !Array.isArray(data.messages)) throw new Error("not an Director Chat export");
+    } catch (error) {
+        setStatus(node, ui.status, `import: ${error.message || error}`);
+        return;
+    }
+    const settings = data.settings && typeof data.settings === "object" ? data.settings : {};
+    for (const name of EXPORT_SETTINGS) {
+        const w = widget(node, name);
+        if (!w || !(name in settings)) continue;
+        if (name === "system_preset" && Array.isArray(w.options?.values) && !w.options.values.includes(settings[name])) continue;
+        w.value = settings[name];
+        w.callback?.(w.value);
+    }
+    // the current chat goes to Previous chats (the full chat) and the imported one takes its place
+    await swapChat(node, {messages: data.messages, chosen: data.chosen || "",
+                          sequence: Array.isArray(data.sequence) ? data.sequence : []},
+                   ui.keepChats ? readState(node).archive : []);
+    if (ui.full) {
+        renderRefs(node);
+        syncSystem(node, true);
+    }
+    render(node);
+    setStatus(node, ui.status, `imported ${file.name}`);
+}
+
+// ---- Director Chat (full): tabs, its own reference pictures, settings in the System tab ----
+const AUTO_MAX = 20;  // as in prompt_chat.py
+const SCRIPT_TAB = false;  // the Script tab (script, ▶ Clip, auto mode) is switched off for now
+const FULL_HIDDEN = ["system_prompt", "wait_for_chat", "max_tokens", "reasoning", "skill", "references", "script",
+                     "system_preset", "director_craft", "adult_realism", "send_video"];
+const MAX_REFS = 9;
+
+function readRefs(node) {
+    try {
+        const list = JSON.parse(widget(node, "references")?.value || "[]");
+        return Array.isArray(list) ? list.filter(r => r && r.name).slice(0, MAX_REFS) : [];
+    } catch {
+        return [];
+    }
+}
+
+function writeRefs(node, refs) {
+    const w = widget(node, "references");
+    if (!w) return;
+    w.value = JSON.stringify(refs.slice(0, MAX_REFS));
+    w.callback?.(w.value);
+    node.graph?.setDirtyCanvas?.(true, false);
+    renderRefs(node);
+}
+
+function inputUrl(item) {
+    const q = new URLSearchParams({filename: item.name, subfolder: item.subfolder || "", type: "input"});
+    return api.apiURL(`/view?${q}`);
+}
+
+function setWidget(node, name, value) {
+    const w = widget(node, name);
+    if (!w) return;
+    w.value = value;
+    w.callback?.(value);
+    node.graph?.setDirtyCanvas?.(true, false);
+}
+
+function renderRefs(node) {
+    const ui = node.h3chat;
+    if (!ui.refsEl) return;
+    const refs = readRefs(node);
+    ui.refsEl.replaceChildren();
+    for (let i = 0; i < MAX_REFS; i++) {
+        const ref = refs[i];
+        const slot = el("div", "h3chat-ref" + (ref ? " full" : i === refs.length ? " next" : ""));
+        if (ref) {
+            const img = el("img");
+            img.src = inputUrl(ref);
+            img.loading = "lazy";
+            slot.title = `Picture ${i + 1}: ${ref.subfolder ? ref.subfolder + "/" : ""}${ref.name}` +
+                         (ref.label ? ` (${ref.label})` : "") + "\nClick to change it, ✎ to label it, drag to reorder.";
+            const x = el("span", "x", "✕");
+            x.title = "Remove this picture.";
+            x.onclick = e => {
+                e.stopPropagation();
+                const list = readRefs(node);
+                list.splice(i, 1);
+                writeRefs(node, list);
+            };
+            const ed = el("span", "ed", "✎");
+            ed.title = "Label this picture for the LLM (e.g. her, outfit, place).";
+            ed.onclick = e => {
+                e.stopPropagation();
+                editLabel(node, i);
+            };
+            const zoom = zoomButton(() => openViewer(refs.map((r, n) => ({url: inputUrl(r),
+                caption: `Picture ${n + 1}${r.label ? ` (${r.label})` : ""} · ${r.subfolder ? r.subfolder + "/" : ""}${r.name}`})), i));
+            slot.append(img, el("span", "num", String(i + 1)), x, ed, zoom);
+            if (ref.label) slot.appendChild(el("span", "lab", ref.label));
+            slot.draggable = true;
+            slot.addEventListener("dragstart", e => {
+                e.dataTransfer.setData("text/h3chat-ref", String(i));
+                e.dataTransfer.effectAllowed = "move";
+            });
+            slot.onclick = () => openPicker(node, i);
+        } else {
+            slot.textContent = i === refs.length ? "+" : "";
+            slot.title = i === refs.length ? "Add a reference picture: pick one from ComfyUI/input, upload, or drop a file here." : "";
+            if (i === refs.length) slot.onclick = () => openPicker(node, i);
+        }
+        slot.addEventListener("dragover", e => {
+            if ([...(e.dataTransfer?.types || [])].some(t => t === "Files" || t === "text/h3chat-ref")) {
+                e.preventDefault();
+                e.stopPropagation();
+                slot.classList.add("over");
+            }
+        });
+        slot.addEventListener("dragleave", () => slot.classList.remove("over"));
+        slot.addEventListener("drop", async e => {
+            slot.classList.remove("over");
+            const moved = e.dataTransfer?.getData("text/h3chat-ref");
+            if (moved !== "" && moved != null) {
+                e.preventDefault();
+                e.stopPropagation();
+                const list = readRefs(node);
+                const from = Number(moved);
+                const [item] = list.splice(from, 1);
+                if (item) list.splice(Math.min(i, list.length), 0, item);
+                writeRefs(node, list);
+                return;
+            }
+            const files = [...(e.dataTransfer?.files || [])].filter(f => f.type?.startsWith("image/"));
+            if (!files.length) return;
+            e.preventDefault();
+            e.stopPropagation();  // a picture dropped on the slots is a reference, not a chat attachment
+            await addRefFiles(node, files, i);
+        });
+        ui.refsEl.appendChild(slot);
+    }
+}
+
+function editLabel(node, at) {
+    const ui = node.h3chat;
+    const list = readRefs(node);
+    if (!list[at]) return;
+    ui.labelRow.replaceChildren();
+    const input = el("input", "h3chat-ref-label");
+    input.type = "text";
+    input.maxLength = 60;
+    input.value = list[at].label || "";
+    input.placeholder = "what this picture is for the LLM: her, outfit, place…";
+    input.style.flex = "1";
+    const ok = el("button", "", "OK");
+    const cancel = el("button", "quiet", "✕");
+    const close = () => { ui.labelRow.style.display = "none"; ui.labelRow.replaceChildren(); };
+    const save = () => {
+        const current = readRefs(node);
+        if (current[at]) current[at] = {...current[at], label: input.value.trim().slice(0, 60)};
+        writeRefs(node, current);
+        close();
+    };
+    ok.onclick = save;
+    cancel.onclick = close;
+    input.addEventListener("keydown", e => {
+        if (e.key === "Enter") { e.preventDefault(); save(); }
+        if (e.key === "Escape") close();
+    });
+    ui.labelRow.append(el("span", "", `Picture ${at + 1}`), input, ok, cancel);
+    ui.labelRow.style.display = "";
+    input.focus();
+}
+
+async function uploadInput(file, subfolder = "") {
+    const form = new FormData();
+    form.append("image", file, file.name);
+    form.append("type", "input");
+    if (subfolder) form.append("subfolder", subfolder);
+    const r = await api.fetchApi("/upload/image", {method: "POST", body: form});
+    if (r.status !== 200) throw new Error(`could not upload ${file.name} (${r.status})`);
+    const data = await r.json();
+    return {name: data.name, subfolder: data.subfolder || "", label: ""};
+}
+
+async function addRefFiles(node, files, at) {
+    const list = readRefs(node);
+    let index = Math.min(at, list.length);
+    for (const file of files) {
+        if (list.length >= MAX_REFS && index >= list.length) break;
+        try {
+            const ref = await uploadInput(file);
+            if (index < list.length) list[index] = ref; else list.push(ref);
+            index++;
+        } catch (error) {
+            setStatus(node, node.h3chat.status, String(error.message || error));
+        }
+    }
+    writeRefs(node, list);
+}
+
+function setRef(node, at, item) {
+    const list = readRefs(node);
+    const ref = {name: item.name, subfolder: item.subfolder || "", label: list[at]?.label || ""};
+    if (at < list.length) list[at] = ref; else list.push(ref);
+    writeRefs(node, list);
+}
+
+// The picture browser of a reference slot: the folders of ComfyUI/input (enter, go up, create, upload into,
+// search below) and its pictures. 🗑 moves a picture or a folder to input/_papelera (emptied when ComfyUI
+// starts), after asking; the slots that used it are emptied. ✕ on a slot only takes the picture out of the chat.
+const say = (es, en) => (SPANISH ? es : en);
+
+function dropRefsOf(node, path, folder) {
+    const list = readRefs(node);
+    const kept = list.filter(ref => {
+        const sub = (ref.subfolder || "").replace(/\\/g, "/");
+        if (folder) return !(sub === path || sub.startsWith(path + "/"));
+        return `${sub ? sub + "/" : ""}${ref.name}` !== path;
+    });
+    if (kept.length !== list.length) writeRefs(node, kept);
+    return list.length - kept.length;
+}
+
+async function openPicker(node, at) {
+    const ui = node.h3chat;
+    ui.picker?.remove();
+    let folder = String(node.properties?.h3chat_folder || "");
+    const box = el("div", "h3chat-picker");
+    const head = el("div", "h3chat-tools");
+    const search = el("input");
+    search.type = "text";
+    search.style.flex = "1";
+    const makeFolder = el("button", "", say("＋ Carpeta", "＋ Folder"));
+    makeFolder.title = say("Crear una carpeta aquí", "Create a folder here");
+    const upload = el("button", "", say("Subir…", "Upload…"));
+    upload.title = say("Subir imágenes a esta carpeta (también puedes soltarlas aquí). Una sola se pone en la casilla.",
+                       "Upload pictures to this folder (or drop them here). A single one goes into the slot.");
+    const file = el("input");
+    file.type = "file";
+    file.accept = "image/*";
+    file.multiple = true;
+    file.style.display = "none";
+    const close = el("button", "quiet", "✕");
+    head.append(el("b", "", `Picture ${at + 1}`), search, makeFolder, upload, file, close);
+    const crumbs = el("div", "h3chat-crumbs");
+    const bar = el("div", "h3chat-tools");  // folder name or delete confirmation
+    bar.style.display = "none";
+    const grid = el("div", "h3chat-picker-grid");
+    grid.addEventListener("wheel", e => e.stopPropagation(), {passive: true});
+    box.append(head, crumbs, bar, grid);
+    ui.root.appendChild(box);
+    ui.picker = box;
+    const done = () => { box.remove(); ui.picker = null; };
+    close.onclick = done;
+
+    const remember = () => {
+        node.properties = node.properties || {};
+        node.properties.h3chat_folder = folder;
+    };
+    const closeBar = () => { bar.style.display = "none"; bar.replaceChildren(); };
+    const fail = error => { grid.replaceChildren(el("div", "h3chat-empty", String(error?.message || error))); };
+    let timer = null;
+    let ticket = 0;
+
+    const load = async () => {
+        const mine = ++ticket;
+        search.placeholder = say(`Buscar en input/${folder}…`, `Search input/${folder}…`).replace("/…", "…");
+        crumbs.replaceChildren();
+        const parts = folder ? folder.split("/") : [];
+        const go = path => () => { folder = path; remember(); search.value = ""; closeBar(); load(); };
+        const rootCrumb = el("span", "h3chat-crumb", "input");
+        rootCrumb.onclick = go("");
+        crumbs.appendChild(rootCrumb);
+        parts.forEach((part, i) => {
+            crumbs.append(el("span", "", " › "));
+            const crumb = el("span", "h3chat-crumb", part);
+            crumb.onclick = go(parts.slice(0, i + 1).join("/"));
+            crumbs.appendChild(crumb);
+        });
+        grid.textContent = say("Cargando…", "Loading…");
+        let data;
+        try {
+            const q = search.value.trim();
+            data = await (await api.fetchApi(`/directorchat/browse?folder=${encodeURIComponent(folder)}&q=${encodeURIComponent(q)}`)).json();
+            if (!data.ok) throw new Error(data.error || "error");
+        } catch (error) {
+            if (mine !== ticket) return;
+            if (folder) { folder = ""; remember(); return load(); }  // the remembered folder is gone
+            return fail(error);
+        }
+        if (mine !== ticket) return;
+        grid.replaceChildren();
+        if (folder && !search.value.trim()) {
+            const up = el("figure", "h3chat-folder");
+            up.append(el("div", "h3chat-folder-icon", "↩"), el("figcaption", "", say("Volver", "Back")));
+            up.onclick = go(parts.slice(0, -1).join("/"));
+            grid.appendChild(up);
+        }
+        for (const item of data.folders || []) {
+            const path = folder ? `${folder}/${item.name}` : item.name;
+            const fig = el("figure", "h3chat-folder");
+            fig.title = path;
+            fig.append(el("div", "h3chat-folder-icon", "📁"), el("figcaption", "", `${item.name} · ${item.pictures}`));
+            fig.onclick = go(path);
+            fig.appendChild(trashButton(path, true, item.pictures));
+            grid.appendChild(fig);
+        }
+        const viewList = (data.images || []).map(item => ({
+            url: inputUrl(item), caption: `${item.subfolder ? item.subfolder + "/" : ""}${item.name}`}));
+        (data.images || []).forEach((item, n) => {
+            const path = viewList[n].caption;
+            const fig = el("figure");
+            const img = el("img");
+            img.loading = "lazy";
+            img.src = inputUrl(item);
+            fig.title = path;
+            fig.append(img, el("figcaption", "", search.value.trim() ? path : item.name));
+            fig.onclick = () => { setRef(node, at, item); done(); };
+            fig.appendChild(trashButton(path, false, 1));
+            fig.appendChild(zoomButton(() => openViewer(viewList, n, {
+                label: say(`Usar como Picture ${at + 1}`, `Use as Picture ${at + 1}`),
+                run: k => { setRef(node, at, (data.images || [])[k]); done(); }})));
+            grid.appendChild(fig);
+        });
+        if (!grid.children.length || (grid.children.length === 1 && folder && !search.value.trim())) {
+            grid.appendChild(el("div", "h3chat-empty", say("No hay imágenes aquí.", "No pictures here.")));
+        }
+        if (data.more) grid.appendChild(el("div", "h3chat-empty", say("Hay más: usa la búsqueda.", "More here: use the search.")));
+    };
+
+    function trashButton(path, isFolder, pictures) {
+        const button = el("button", "h3chat-trash", "🗑");
+        button.title = say(isFolder ? "Borrar esta carpeta y todo lo que tiene" : "Borrar esta imagen de input",
+                           isFolder ? "Delete this folder and everything in it" : "Delete this picture from input");
+        button.onclick = event => {
+            event.stopPropagation();
+            bar.replaceChildren();
+            const what = isFolder
+                ? say(`¿Borrar la carpeta "${path}" con ${pictures} imagen(es)?`, `Delete the folder "${path}" with ${pictures} picture(s)?`)
+                : say(`¿Borrar "${path}"?`, `Delete "${path}"?`);
+            const yes = el("button", "danger", say("Borrar", "Delete"));
+            const no = el("button", "quiet", say("Cancelar", "Cancel"));
+            no.onclick = closeBar;
+            yes.onclick = async () => {
+                yes.disabled = true;
+                try {
+                    const r = await (await api.fetchApi("/directorchat/input_trash", {method: "POST",
+                        headers: {"Content-Type": "application/json"}, body: JSON.stringify({path})})).json();
+                    if (!r.ok) throw new Error(r.error || "error");
+                    const freed = dropRefsOf(node, path, isFolder);
+                    closeBar();
+                    setStatus(node, ui.status, say(`movido a input/_papelera: ${path}`, `moved to input/_papelera: ${path}`)
+                        + (freed ? say(` (quitado de ${freed} casilla(s))`, ` (taken out of ${freed} slot(s))`) : ""));
+                    load();
+                } catch (error) {
+                    yes.disabled = false;
+                    bar.replaceChildren(el("span", "", String(error.message || error)), no);
+                }
+            };
+            const text = el("span", "", what + say(" Va a la papelera hasta reiniciar ComfyUI.", " It goes to the trash until ComfyUI restarts."));
+            text.style.flex = "1";
+            bar.append(text, yes, no);
+            bar.style.display = "";
+        };
+        return button;
+    }
+
+    makeFolder.onclick = () => {
+        bar.replaceChildren();
+        const name = el("input");
+        name.type = "text";
+        name.placeholder = say("Nombre de la carpeta", "Folder name");
+        name.style.flex = "1";
+        const ok = el("button", "", say("Crear", "Create"));
+        const no = el("button", "quiet", say("Cancelar", "Cancel"));
+        no.onclick = closeBar;
+        ok.onclick = async () => {
+            try {
+                const r = await (await api.fetchApi("/directorchat/input_folder", {method: "POST",
+                    headers: {"Content-Type": "application/json"}, body: JSON.stringify({folder, name: name.value})})).json();
+                if (!r.ok) throw new Error(r.error || "error");
+                folder = r.folder;
+                remember();
+                closeBar();
+                search.value = "";
+                load();
+            } catch (error) {
+                setStatus(node, ui.status, String(error.message || error));
+            }
+        };
+        name.addEventListener("keydown", e => {
+            if (e.key === "Enter") { e.preventDefault(); ok.click(); }
+            if (e.key === "Escape") closeBar();
+        });
+        bar.append(name, ok, no);
+        bar.style.display = "";
+        name.focus();
+    };
+
+    const send = async files => {
+        files = [...(files || [])].filter(f => f.type.startsWith("image/"));
+        if (!files.length) return;
+        grid.textContent = say("Subiendo…", "Uploading…");
+        const refs = [];
+        for (const f of files) {
+            try {
+                refs.push(await uploadInput(f, folder));
+            } catch (error) {
+                setStatus(node, ui.status, String(error.message || error));
+            }
+        }
+        if (files.length === 1 && refs.length === 1) { setRef(node, at, refs[0]); done(); return; }
+        load();
+    };
+    upload.onclick = () => file.click();
+    file.onchange = () => { const files = file.files; send(files).then(() => { file.value = ""; }); };
+    box.addEventListener("dragover", e => { e.preventDefault(); e.stopPropagation(); });
+    box.addEventListener("drop", e => { e.preventDefault(); e.stopPropagation(); send(e.dataTransfer?.files); });
+    search.oninput = () => { clearTimeout(timer); timer = setTimeout(load, 250); };
+    search.addEventListener("keydown", e => { if (e.key === "Escape") done(); });
+    await load();
+    search.focus();
+}
+
+// Older workflows connected LoadImage nodes to reference_images.*: their files move into the node's own slots
+// (when the node has none yet) and the old inputs are removed. Bypassed or missing sources are skipped.
+function migrateConnectedPictures(node) {
+    const graph = node.graph;
+    if (!graph || !node.inputs?.length) return;
+    const getLink = id => (graph.getLink ? graph.getLink(id) : graph.links?.[id]);
+    const fileOf = (id, depth = 0) => {
+        const source = graph.getNodeById(id);
+        if (!source || source.mode === 4 || depth > 3) return null;
+        const pick = source.widgets?.find(w => w.name === "image");
+        if (pick && typeof pick.value === "string" && /\.(png|jpe?g|webp|bmp)$/i.test(pick.value.replace(/ \[input\]$/, ""))) {
+            const path = pick.value.replace(/ \[input\]$/, "").replace(/\\/g, "/");
+            const cut = path.lastIndexOf("/");
+            return {name: path.slice(cut + 1), subfolder: cut > 0 ? path.slice(0, cut) : "", label: ""};
+        }
+        for (const input of source.inputs || []) {
+            const link = input.link != null ? getLink(input.link) : null;
+            if (link && input.type === "IMAGE") return fileOf(link.origin_id, depth + 1);
+        }
+        return null;
+    };
+    const found = [];
+    for (let i = node.inputs.length - 1; i >= 0; i--) {
+        const input = node.inputs[i];
+        if (!input.name.startsWith("reference_images")) continue;
+        const link = input.link != null ? getLink(input.link) : null;
+        if (link) {
+            const ref = fileOf(link.origin_id);
+            if (ref) found.unshift(ref);
+            node.disconnectInput(i);
+        }
+        node.removeInput(i);
+    }
+    if (found.length && !readRefs(node).length) writeRefs(node, found);
+}
+
+function syncTools(node) {
+    const ui = node.h3chat;
+    if (!ui.reasoningEl) return;
+    ui.reasoningEl.checked = !!widget(node, "reasoning")?.value;
+    syncSystem(node);
+    ui.waitEl.checked = widget(node, "wait_for_chat")?.value !== false;
+    if (ui.craftEl) ui.craftEl.checked = widget(node, "director_craft")?.value !== false;
+    if (ui.videoEl) ui.videoEl.checked = !!widget(node, "send_video")?.value;
+    if (ui.adultEl) ui.adultEl.checked = !!widget(node, "adult_realism")?.value;
+    if (document.activeElement !== ui.tokensEl) ui.tokensEl.value = widget(node, "max_tokens")?.value ?? 2000;
+}
+
+// ---- Script tab: paste a script or have the chat write one; it is split into clips and followed clip by clip ----
+const SPANISH = (navigator.language || "").toLowerCase().startsWith("es");
+const SAY = SPANISH ? {
+    generate: (idea, total, seconds, count, tone) => `Escribe el guion. Idea: ${idea}. Duración total: ${total} segundos, ` +
+        `en clips de ${seconds} segundos (${count} clips).${tone ? ` Tono: ${tone}.` : ""} Usa la biblia creativa y las ` +
+        "imágenes de referencia si las hay. Dame el guion completo y su desglose en clips.",
+    split: seconds => `Divide el guion en clips de ${seconds} segundos y dame el desglose.`,
+    write: n => `Escribe el prompt del clip ${n}.`,
+    fromClip: "Continúa desde el último clip.",
+    useScript: (n, edited) => (edited
+        ? "Empieza con el guion de la pestaña Script (lo edité): divídelo de nuevo en clips y escribe el prompt del clip 1."
+        : `Empieza con el guion: escribe el prompt del clip ${n}.`),
+} : {
+    generate: (idea, total, seconds, count, tone) => `Write the script. Idea: ${idea}. Total length: ${total} seconds, ` +
+        `in ${seconds}-second clips (${count} clips).${tone ? ` Tone: ${tone}.` : ""} Use the creative bible and the ` +
+        "reference pictures if there are any. Give the full script and its breakdown into clips.",
+    split: seconds => `Split the script into ${seconds}-second clips and give me the breakdown.`,
+    write: n => `Write the prompt for clip ${n}.`,
+    fromClip: "Carry on from the last clip.",
+    useScript: (n, edited) => (edited
+        ? "Start with the script in the Script tab (I edited it): split it into clips again and write the prompt for clip 1."
+        : `Start with the script: write the prompt for clip ${n}.`),
+};
+
+function emptyScript() {
+    return {mode: "paste", text: "", brief: {idea: "", seconds: 60, tone: ""}, clips: [], undo: null};
+}
+
+function readScript(node) {
+    try {
+        const data = JSON.parse(widget(node, "script")?.value || "{}");
+        const base = emptyScript();
+        return {...base, ...data, brief: {...base.brief, ...(data.brief || {})},
+                clips: Array.isArray(data.clips) ? data.clips : []};
+    } catch {
+        return emptyScript();
+    }
+}
+
+function writeScript(node, script) {
+    setWidget(node, "script", JSON.stringify(script));
+}
+
+function markClip(node, n, done) {
+    const script = readScript(node);
+    if (!script.clips[n - 1]) return;
+    script.clips[n - 1].done = done;
+    writeScript(node, script);
+    renderScript(node);
+}
+
+function secondsPerScene(node) {
+    const input = node.inputs?.find(i => i.name === "seconds_per_scene");
+    const link = input?.link != null ? (node.graph.getLink ? node.graph.getLink(input.link) : node.graph.links?.[input.link]) : null;
+    const source = link ? node.graph.getNodeById(link.origin_id) : null;
+    const value = Number(source?.widgets?.find(w => typeof w.value === "number")?.value);
+    return value > 0 ? value : 10;
+}
+
+// one clip of the script: a [CONTINUE] clip is asked with the frames of the newest Bin clip, as Send ⤳
+function writeClip(node, n) {
+    const ui = node.h3chat;
+    if (ui.status === "thinking") return;
+    const s = readScript(node);
+    if (s.draft) { s.draft = false; writeScript(node, s); }  // writing a clip uses the draft
+    const clip = s.clips[n - 1];
+    ui.input.value = SAY.write(n);
+    ui.showTab("chat");
+    sendMessage(node, clip?.link === "continue" && n > 1 && binName(node) ? "try" : false);
+}
+
+function nextClip(node) {
+    const s = readScript(node);
+    const index = s.clips.findIndex(c => !c.done);
+    return index < 0 ? null : index + 1;
+}
+
+function syncNextButton(node) {
+    const ui = node.h3chat;
+    if (!ui.nextBtn) return;
+    const s = readScript(node);
+    const n = !s.draft && s.clips.length ? nextClip(node) : null;
+    ui.nextBtn.style.display = n ? "" : "none";
+    if (n) {
+        ui.nextBtn.textContent = `▶ Clip ${n}/${s.clips.length}`;
+        ui.nextBtn.title = (SPANISH ? `Pedir el prompt del clip ${n}: ` : `Ask for the prompt of clip ${n}: `) + s.clips[n - 1].summary;
+    }
+}
+
+function sendAuto(node, text) {
+    const ui = node.h3chat;
+    if (ui.status === "thinking") return;
+    ui.input.value = text;
+    ui.showTab("chat");
+    sendMessage(node);
+}
+
+function buildScriptPane(node) {
+    const ui = node.h3chat;
+    const pane = el("div", "h3chat-pane");
+    pane.style.display = "none";
+    const modes = el("div", "h3chat-tools");
+    const paste = el("button", "quiet", SPANISH ? "Pegar" : "Paste");
+    paste.title = "Paste your own script.";
+    const generate = el("button", "quiet", SPANISH ? "Generar" : "Generate");
+    generate.title = "Let the chat write the script from a short brief.";
+    const setMode = mode => { const s = readScript(node); s.mode = mode; writeScript(node, s); renderScript(node); };
+    paste.onclick = () => setMode("paste");
+    generate.onclick = () => setMode("generate");
+    modes.append(el("b", "", "Script"), paste, generate);
+
+    const brief = el("div", "h3chat-field");
+    const idea = el("textarea");
+    idea.style.minHeight = "54px";
+    idea.placeholder = SPANISH ? "La idea en una o dos líneas…" : "The idea in a line or two…";
+    const briefRow = el("div", "h3chat-tools");
+    const total = el("input");
+    total.type = "number";
+    total.min = "5";
+    total.max = "3600";
+    total.step = "5";
+    total.style.width = "70px";
+    const tone = el("input", "h3chat-script-tone");
+    tone.type = "text";
+    tone.placeholder = SPANISH ? "tono, final… (opcional)" : "tone, ending… (optional)";
+    tone.style.flex = "1";
+    const go = el("button", "", SPANISH ? "Generar guion" : "Generate script");
+    const saveBrief = () => {
+        const s = readScript(node);
+        s.brief = {idea: idea.value, seconds: Math.max(5, Math.round(Number(total.value) || 60)), tone: tone.value};
+        writeScript(node, s);
+    };
+    idea.oninput = saveBrief;
+    total.onchange = saveBrief;
+    tone.oninput = saveBrief;
+    // the script is written here, apart from the chat; it waits in the tab until "Use script"
+    go.onclick = async () => {
+        saveBrief();
+        const s = readScript(node);
+        if (!s.brief.idea.trim()) { idea.focus(); return; }
+        if (s.request || ui.status === "thinking") return;
+        s.request = {idea: s.brief.idea.trim(), seconds: s.brief.seconds, clip_seconds: secondsPerScene(node),
+                     tone: s.brief.tone.trim()};
+        s.error = "";
+        writeScript(node, s);
+        renderScript(node);
+        if (ui.status === "waiting") {
+            if (!(await post(node, "draft"))) { const t = readScript(node); t.request = null; writeScript(node, t); renderScript(node); }
+        } else {
+            await queueRun();
+        }
+    };
+    briefRow.append(el("span", "", SPANISH ? "duración total (s)" : "total length (s)"), total, tone, go);
+    brief.append(idea, briefRow);
+
+    const textField = el("div", "h3chat-field");
+    textField.style.flex = "1";
+    const text = el("textarea");
+    text.spellcheck = false;
+    text.placeholder = SPANISH ? "Pega aquí tu guion: escenas, acciones y diálogos." : "Paste your script here: scenes, action and dialogue.";
+    text.oninput = () => { const s = readScript(node); s.text = text.value; writeScript(node, s); };
+    text.addEventListener("wheel", e => e.stopPropagation(), {passive: true});
+    textField.append(text);
+
+    const tools = el("div", "h3chat-tools");
+    const split = el("button", "", SPANISH ? "Dividir en clips" : "Split into clips");
+    split.onclick = () => { if (readScript(node).text.trim()) sendAuto(node, SAY.split(secondsPerScene(node))); };
+    const undo = el("button", "quiet", SPANISH ? "↶ Deshacer" : "↶ Undo");
+    undo.title = SPANISH ? "Volver al guion anterior a la última reescritura del chat." : "Back to the script before the chat's last rewrite.";
+    undo.onclick = () => {
+        const s = readScript(node);
+        if (s.undo == null) return;
+        [s.text, s.undo] = [s.undo, s.text];
+        writeScript(node, s);
+        renderScript(node);
+    };
+    const clear = el("button", "quiet", "🗑");
+    clear.title = SPANISH ? "Borrar el guion y sus clips." : "Erase the script and its clips.";
+    clear.onclick = () => {
+        if (clear.dataset.armed !== "1") {
+            clear.dataset.armed = "1";
+            clear.textContent = SPANISH ? "¿Borrar?" : "Erase?";
+            setTimeout(() => { clear.dataset.armed = ""; clear.textContent = "🗑"; }, 3000);
+            return;
+        }
+        clear.dataset.armed = "";
+        clear.textContent = "🗑";
+        const s = emptyScript();
+        s.mode = readScript(node).mode;
+        writeScript(node, s);
+        renderScript(node);
+    };
+    tools.append(split, undo, clear);
+
+    const draftRow = el("div", "h3chat-tools");
+    const draftInfo = el("span", "h3chat-auto-info");
+    const useScript = el("button", "", SPANISH ? "✓ Usar guion" : "✓ Use script");
+    useScript.title = SPANISH ? "El chat empieza a trabajar con este guion: escribe el prompt del primer clip."
+                              : "The chat starts working with this script: it writes the first clip's prompt.";
+    useScript.onclick = () => {
+        const s = readScript(node);
+        const edited = (s.text || "").trim() !== (s.based_on || "").trim() || !s.clips.length;
+        s.draft = false;
+        writeScript(node, s);
+        renderScript(node);
+        const next = Math.max(1, s.clips.findIndex(c => !c.done) + 1);
+        sendAuto(node, SAY.useScript(next, edited));
+    };
+    draftRow.append(useScript, draftInfo);
+    const clips = el("div", "h3chat-clips");
+    clips.addEventListener("wheel", e => e.stopPropagation(), {passive: true});
+    const autoRow = el("div", "h3chat-tools");
+    const autoBtn = el("button", "cont", "▶ Auto");
+    autoBtn.title = SPANISH
+        ? "Modo auto: el chat genera los clips pendientes del guion uno tras otro. Revisa cada clip nuevo del Clip Bin; si tiene un error lo mueve a «rejected» y lo repite (máx. 2 reintentos por clip), si está bien escribe el siguiente y decide si es Continue o escena nueva."
+        : "Auto mode: the chat makes the script's pending clips one after another. It reviews each new Clip Bin clip; a failed one goes to 'rejected' and is made again (at most 2 retries per clip), a good one is followed by the next clip, as Continue or a new scene.";
+    autoBtn.onclick = () => (readScript(node).auto?.on ? stopAuto(node) : startAuto(node));
+    const autoInfo = el("span", "h3chat-auto-info");
+    autoRow.append(autoBtn, autoInfo);
+    pane.append(modes, brief, textField, tools, draftRow, clips, autoRow);
+    Object.assign(ui, {scriptEl: text, scriptParts: {paste, generate, brief, idea, total, tone, undo, clips, autoBtn, autoInfo,
+                                                    go, draftRow, draftInfo, useScript, split}});
+    return pane;
+}
+
+function clearRequest(node) {  // a run that ended before the script was written: Generate works again
+    const s = readScript(node);
+    if (!s.request) return;
+    s.request = null;
+    writeScript(node, s);
+    renderScript(node);
+}
+
+function renderScript(node) {
+    syncNextButton(node);
+    const ui = node.h3chat;
+    const parts = ui.scriptParts;
+    if (!parts) return;
+    const s = readScript(node);
+    parts.paste.classList.toggle("on", s.mode === "paste");
+    parts.generate.classList.toggle("on", s.mode === "generate");
+    parts.brief.style.display = s.mode === "generate" ? "" : "none";
+    if (document.activeElement !== parts.idea) parts.idea.value = s.brief.idea || "";
+    if (document.activeElement !== parts.total) parts.total.value = s.brief.seconds || 60;
+    if (document.activeElement !== parts.tone) parts.tone.value = s.brief.tone || "";
+    if (document.activeElement !== ui.scriptEl) ui.scriptEl.value = s.text || "";
+    ui.scriptEl.readOnly = false;
+    parts.undo.style.display = s.undo != null ? "" : "none";
+    parts.clips.replaceChildren();
+    const next = s.clips.findIndex(c => !c.done);
+    s.clips.forEach((clip, index) => {
+        const row = el("div", "h3chat-clip" + (clip.done ? " done" : index === next ? " next" : ""));
+        const box = el("input");
+        box.type = "checkbox";
+        box.checked = !!clip.done;
+        box.title = SPANISH ? "Hecho" : "Done";
+        box.onchange = () => markClip(node, index + 1, box.checked);
+        const mark = clip.link === "continue" ? "↪ " : clip.link === "new" ? "✦ " : "";
+        const label = el("span", "", `${index + 1}. ${mark}${clip.summary}`);
+        label.title = `${clip.summary}` + (!mark ? "" : "\n" + (clip.link === "continue"
+            ? (SPANISH ? "↪ Continúa el clip anterior sin corte: se escribe con los fotogramas del último clip del Bin." : "↪ Carries on the clip before it without a cut: written from the last Bin clip's frames.")
+            : (SPANISH ? "✦ Escena nueva" : "✦ New scene")));
+        const write = el("button", "quiet", SPANISH ? "Escribir" : "Write");
+        write.title = SPANISH ? `Pedir el prompt del clip ${index + 1}` : `Ask for the prompt of clip ${index + 1}`;
+        write.onclick = () => writeClip(node, index + 1);
+        row.append(box, label, write);
+        parts.clips.appendChild(row);
+    });
+    // long scripts scroll: keep the next clip in view (done clips above it, the rest below)
+    const nextRow = parts.clips.querySelector(".h3chat-clip.next");
+    if (nextRow && parts.clips.scrollHeight > parts.clips.clientHeight) {
+        parts.clips.scrollTop = Math.max(0, nextRow.offsetTop - parts.clips.offsetTop - 2 * nextRow.offsetHeight);
+    }
+    parts.go.disabled = !!s.request;
+    parts.go.textContent = s.request ? (SPANISH ? "✍ Escribiendo…" : "✍ Writing…") : (SPANISH ? "Generar guion" : "Generate script");
+    parts.useScript.style.display = s.draft && !s.request ? "" : "none";
+    parts.split.style.display = s.draft || s.request ? "none" : "";  // a draft is split by Use script
+    parts.draftInfo.textContent = s.request
+        ? (SPANISH ? "Escribiendo el guion (el chat no lo ve)…" : "Writing the script (the chat does not see it)…")
+        : s.error ? `⚠ ${s.error}`
+        : s.draft ? (SPANISH ? "Borrador: revísalo o edítalo. El chat no lo usa hasta que pulses Usar guion."
+                             : "Draft: read or edit it. The chat does not use it until you press Use script.")
+        : "";
+    parts.draftRow.style.display = s.request || s.error || s.draft ? "" : "none";
+    const auto = s.auto || {};
+    parts.autoBtn.textContent = auto.on ? (SPANISH ? "■ Detener auto" : "■ Stop auto") : "▶ Auto";
+    parts.autoBtn.classList.toggle("main", !!auto.on);
+    const left = s.clips.filter(c => !c.done).length;
+    const tries = Object.values(auto.retries || {}).reduce((a, b) => a + b, 0);
+    parts.autoInfo.textContent = auto.on
+        ? (SPANISH ? `en marcha · ${auto.waiting ? `generando clip ${auto.waiting.clip}` : "empezando"} · quedan ${left}` +
+                     (tries ? ` · ${tries} rechazado(s)` : "")
+                   : `running · ${auto.waiting ? `making clip ${auto.waiting.clip}` : "starting"} · ${left} left` +
+                     (tries ? ` · ${tries} rejected` : ""))
+        : (SPANISH ? `${left} clip(s) pendiente(s)` : `${left} clip(s) left`);
+    if (!s.clips.length) {
+        parts.clips.appendChild(el("div", "h3chat-empty", SPANISH ? "Sin clips todavía: usa «Dividir en clips» o «Generar guion»."
+                                                                 : "No clips yet: use Split into clips or Generate script."));
+    }
+}
+
+function setAuto(node, on, bin = null) {
+    const s = readScript(node);
+    s.auto = on ? {on: true, bin, retries: {}, waiting: null} : {...(s.auto || {}), on: false, waiting: null};
+    writeScript(node, s);
+    renderScript(node);
+}
+
+async function startAuto(node) {
+    const ui = node.h3chat;
+    const s = readScript(node);
+    if (!s.clips.some(c => !c.done)) {
+        setStatus(node, ui.status, SPANISH ? "Auto: no hay clips pendientes. Divide el guion en clips." : "Auto: no clip left. Split the script into clips.");
+        return;
+    }
+    const bin = binName(node);
+    if (!bin) {
+        setStatus(node, ui.status, SPANISH ? "Auto necesita un nodo Simple H3 Previous Clip o Clip Bin en el workflow."
+                                           : "Auto needs a Simple H3 Previous Clip or Clip Bin node in the workflow.");
+        return;
+    }
+    if (ui.status === "thinking") return;
+    ui.autoStopped = false;
+    if (s.draft) { s.draft = false; writeScript(node, s); }  // starting the auto mode uses the draft
+    setAuto(node, true, bin);
+    ui.showTab("chat");
+    if (ui.status === "waiting") await post(node, "auto");
+    else await queueRun();
+}
+
+function stopAuto(node) {
+    node.h3chat.autoStopped = true;  // a chat still thinking sends its script back: it must not switch auto on again
+    setAuto(node, false);
+}
+
+const presetTexts = {};
+
+// the System tab shows your own text (User, editable) or the chosen ready-made prompt (read-only)
+async function syncSystem(node, changed = false) {
+    const ui = node.h3chat;
+    if (!ui.presetEl) return;
+    const preset = widget(node, "system_preset");
+    const choices = preset?.options?.values || ["User"];
+    if (ui.presetEl.options.length !== choices.length || [...ui.presetEl.options].some((o, i) => o.value !== choices[i])) {
+        ui.presetEl.replaceChildren(...choices.map(c => { const o = el("option", "", c); o.value = c; return o; }));
+    }
+    const name = choices.includes(preset?.value) ? preset.value : "User";
+    ui.presetEl.value = name;
+    const own = name === "User";
+    ui.systemEl.readOnly = !own;
+    ui.systemEl.style.opacity = own ? "" : "0.8";
+    if (own) {
+        if (changed || document.activeElement !== ui.systemEl) ui.systemEl.value = widget(node, "system_prompt")?.value ?? "";
+        return;
+    }
+    if (presetTexts[name] === undefined) {
+        try {
+            const r = await api.fetchApi(`/directorchat/system_preset?name=${encodeURIComponent(name)}`);
+            const data = await r.json();
+            presetTexts[name] = data.ok ? data.text : "";
+        } catch {
+            presetTexts[name] = "";
+        }
+    }
+    if (ui.presetEl.value === name) ui.systemEl.value = presetTexts[name];
+}
+
+function buildFull(node, root, parts) {
+    const ui = node.h3chat;
+    const tabs = el("div", "h3chat-tabs");
+    const chatTab = el("div", "h3chat-tab on", "Chat");
+    const scriptTab = el("div", "h3chat-tab", "Script");
+    const systemTab = el("div", "h3chat-tab", "System");
+    const settingsTab = el("div", "h3chat-tab", "Settings");
+    tabs.append(chatTab, ...(SCRIPT_TAB ? [scriptTab] : []), systemTab, settingsTab);
+
+    const tools = el("div", "h3chat-tools");
+    tools.style.display = "none";
+
+    const refsEl = el("div", "h3chat-refs");
+    const labelRow = el("div", "h3chat-tools");
+    labelRow.style.display = "none";
+    const chatPane = el("div", "h3chat-pane");
+    chatPane.append(parts.top, parts.purgePanel, tools, refsEl, labelRow, parts.statusEl, parts.log, parts.pendingEl, parts.row);
+
+    const systemPane = el("div", "h3chat-pane");
+    systemPane.style.display = "none";
+    const systemField = el("div", "h3chat-field");
+    systemField.style.flex = "1";
+    const systemEl = el("textarea");
+    systemEl.spellcheck = false;
+    systemEl.placeholder = SPANISH
+        ? "Pega aquí tu system prompt: define para qué es el chat (referencia a video, imagen a video, texto a video, imágenes…) y la estructura de sus prompts. Vacío: el LLM solo conversa."
+        : "Paste your system prompt here: it decides what the chat is for (reference-to-video, image-to-video, text-to-video, images…) and how its prompts are built. Empty: the LLM just talks.";
+    systemEl.oninput = () => { if (!systemEl.readOnly) setWidget(node, "system_prompt", systemEl.value); };
+    // ready-made system prompts (the pack's system_prompts folder) or User: your own text
+    const presetEl = el("select");
+    presetEl.title = SPANISH
+        ? "Qué system prompt recibe el LLM: User es tu propio texto; los demás vienen listos para MiniMax H3 (Ref2VA, I2V, T2V, imagen) y se muestran sin poder editarse."
+        : "Which system prompt the LLM gets: User is your own text; the others are ready-made for MiniMax H3 (Ref2VA, I2V, T2V, image), shown read-only.";
+    presetEl.onchange = () => { setWidget(node, "system_preset", presetEl.value); syncSystem(node, true); };
+    const presetRow = el("div", "h3chat-tools");
+    presetRow.append(el("b", "", "System prompt"), presetEl);
+    systemField.append(presetRow, el("span", "h3chat-auto-info", SPANISH ? "Se aplica desde el próximo mensaje." : "Applies from the next message."), systemEl);
+    systemPane.append(systemField);
+
+    // Settings: every switch of the chat, each with one line saying what it does
+    const settingsPane = el("div", "h3chat-pane h3chat-settings");
+    settingsPane.style.display = "none";
+    const option = (name, title, line, fallback) => {
+        const row = el("label", "h3chat-option");
+        const box = el("input");
+        box.type = "checkbox";
+        box.onchange = () => setWidget(node, name, box.checked);
+        const text = el("div");
+        text.append(el("b", "", title), el("span", "", line));
+        row.append(box, text);
+        settingsPane.appendChild(row);
+        box.dataset.fallback = fallback ? "1" : "";
+        return box;
+    };
+    const craftEl = option("director_craft", say("Director's Craft (video)", "Director's Craft (video)"),
+        say("Manual de dirección (puesta en escena, cámara, continuidad, diálogo, luz, ritmo, reparaciones) que se suma al system prompt para video. No se usa con H3 Image. Se edita en director_craft.txt.",
+            "Directing manual (staging, camera, continuity, dialogue, light, rhythm, repairs) added to the system prompt for video. Not used with H3 Image. Edit director_craft.txt."), true);
+    const adultEl = option("adult_realism", "Adult realism",
+        say("Para escenas adultas: el LLM nombra y describe la anatomía íntima con precisión (términos anatómicos, tamaño, forma, tono, vello, estado, visibilidad, contacto) y la repite igual en cada clip. Límites fijos: solo adultos, con consentimiento. Se edita en adult_craft.txt. Algunos LLM con filtro pueden suavizarlo.",
+            "For adult scenes: the LLM names and describes intimate anatomy precisely (anatomical terms, size, shape, tone, hair, state, visibility, contact) and repeats it the same in every clip. Fixed limits: adults only, consenting. Edit adult_craft.txt. Some filtered LLMs may soften it."), false);
+    const videoEl = option("send_video", say("Enviar video del clip (Clip Bin)", "Send the clip as video (Clip Bin)"),
+        say("🎞 Continuar y el Review mandan también el clip en video (480p, con sonido) a LLMs que lo aceptan, como Gemini en OpenRouter: ve movimiento, sincronía de labios y quién habla. Si el LLM no lo acepta, se usan los frames.",
+            "🎞 Continue and the review also send the clip as video (480p, with sound) to LLMs that take it, like Gemini on OpenRouter: it sees motion, lip-sync and who speaks. If the LLM does not take it, the frames are used."), false);
+    const reasoningEl = option("reasoning", say("Razonamiento", "Reasoning"),
+        say("El LLM piensa antes de responder: más lento y más tokens, a menudo mejores prompts.",
+            "The LLM thinks before answering: slower and more tokens, often better prompts."), false);
+    const waitEl = option("wait_for_chat", say("Esperar al chat", "Wait for the chat"),
+        say("El workflow se detiene en el chat hasta que eliges un prompt. Apagado: usa el último prompt elegido sin esperar (para encolar varias ejecuciones).",
+            "The workflow stops at the chat until you pick a prompt. Off: the last chosen prompt goes on without waiting (to queue several runs)."), true);
+    const tokensRow = el("label", "h3chat-option");
+    const tokensEl = el("input");
+    tokensEl.type = "number";
+    tokensEl.min = "256";
+    tokensEl.max = "16000";
+    tokensEl.step = "256";
+    tokensEl.style.width = "80px";
+    tokensEl.onchange = () => {
+        const value = Math.max(256, Math.min(16000, Math.round(Number(tokensEl.value) || 2000)));
+        tokensEl.value = value;
+        setWidget(node, "max_tokens", value);
+    };
+    const tokensText = el("div");
+    tokensText.append(el("b", "", "Max tokens"), el("span", "", say("Largo máximo de cada respuesta del LLM (con razonamiento se usan al menos 8000).",
+        "Longest answer the LLM may write (with reasoning at least 8000 are used).")));
+    tokensRow.append(tokensEl, tokensText);
+    settingsPane.appendChild(tokensRow);
+    settingsPane.appendChild(el("span", "h3chat-auto-info", say("Se aplica desde el próximo mensaje.", "Applies from the next message.")));
+    settingsPane.appendChild(el("span", "h3chat-auto-info", say(
+        "🎞 Continuar, Auto, Review y el video del clip usan el Clip Bin de ComfyUI-SimpleH3Chain (MiniMax H3); aparecen solo si está instalado. Los presets H3 y las salidas picture_1…9 están pensados para MiniMax H3; con tu propio system prompt el chat sirve para cualquier modelo.",
+        "🎞 Continue, Auto, Review and the clip video use the Clip Bin of ComfyUI-SimpleH3Chain (MiniMax H3); they show only when it is installed. The H3 presets and the picture_1…9 outputs are made for MiniMax H3; with your own system prompt the chat works for any model.")));
+
+    const scriptPane = buildScriptPane(node);
+    const show = which => {
+        chatTab.classList.toggle("on", which === "chat");
+        scriptTab.classList.toggle("on", which === "script");
+        systemTab.classList.toggle("on", which === "system");
+        settingsTab.classList.toggle("on", which === "settings");
+        chatPane.style.display = which === "chat" ? "" : "none";
+        scriptPane.style.display = which === "script" ? "" : "none";
+        systemPane.style.display = which === "system" ? "" : "none";
+        settingsPane.style.display = which === "settings" ? "" : "none";
+        if (which === "script") renderScript(node);
+        ui.picker?.remove();
+        ui.picker = null;
+        syncTools(node);
+    };
+    chatTab.onclick = () => show("chat");
+    systemTab.onclick = () => show("system");
+    settingsTab.onclick = () => show("settings");
+    scriptTab.onclick = () => show("script");
+    ui.showTab = show;
+    systemEl.addEventListener("wheel", e => e.stopPropagation(), {passive: true});
+    root.append(tabs, chatPane, scriptPane, systemPane, settingsPane);
+    Object.assign(ui, {reasoningEl, refsEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl, adultEl});
+}
+
+function build(node, keepChats) {
+    addStyle();
+    node.h3chat = {};
+    const root = el("div", "h3chat");
+    const statusEl = el("div", "h3chat-status");
+    const top = el("div", "h3chat-row");
+    const saved = el("select", "h3chat-saved");
+    saved.title = "Open a previous chat (the current one is kept in this list).";
+    const fresh = el("button", "quiet", "New chat");
+    fresh.title = "Start an empty chat. The current one is kept in Previous chats.";
+    const purge = el("button", "quiet", "🗑");
+    purge.title = "Choose which previous chats to delete (the current chat stays).";
+    // 🗑 opens a list of the previous chats: tick the ones to delete
+    const purgePanel = el("div", "h3chat-purge");
+    purgePanel.style.display = "none";
+    const closePurge = () => { purgePanel.style.display = "none"; purgePanel.replaceChildren(); };
+    const openPurge = () => {
+        const archive = readState(node).archive;
+        if (!archive.length) return;
+        purgePanel.replaceChildren();
+        const list = el("div", "h3chat-purge-list");
+        list.addEventListener("wheel", e => e.stopPropagation(), {passive: true});
+        const boxes = archive.map((chat, index) => {
+            const row = el("label", "h3chat-purge-row");
+            const box = el("input");
+            box.type = "checkbox";
+            box.value = String(index);
+            row.append(box, el("span", "", `${chat.title || "(empty)"} · ${(chat.messages || []).length} msg`));
+            list.appendChild(row);
+            return box;
+        });
+        const go = el("button", "", "Delete 0");
+        const all = el("button", "quiet", "All");
+        const cancel = el("button", "quiet", "Cancel");
+        const count = () => {
+            const n = boxes.filter(b => b.checked).length;
+            go.textContent = `Delete ${n}`;
+            go.disabled = !n;
+            all.textContent = n === boxes.length ? "None" : "All";
+        };
+        boxes.forEach(b => { b.onchange = count; });
+        all.onclick = () => { const on = !boxes.every(b => b.checked); boxes.forEach(b => { b.checked = on; }); count(); };
+        cancel.onclick = closePurge;
+        go.onclick = () => {
+            const drop = new Set(boxes.filter(b => b.checked).map(b => Number(b.value)));
+            const state = readState(node);
+            if (state.archive.length !== archive.length) { openPurge(); return; }  // the list changed meanwhile
+            state.archive = state.archive.filter((_, index) => !drop.has(index));
+            writeState(node, state);
+            closePurge();
+            render(node);
+        };
+        const foot = el("div", "h3chat-row");
+        foot.append(go, all, cancel);
+        purgePanel.append(list, foot);
+        count();
+        purgePanel.style.display = "";
+    };
+    purge.onclick = () => (purgePanel.style.display === "none" ? openPurge() : closePurge());
+    const exportButton = el("button", "quiet", "⤓");
+    exportButton.title = "Export this chat to a .json file: the conversation, the prompts used in order, the system "
+        + "prompt and the reference pictures (by file name). Import loads it again, in any workflow.";
+    exportButton.onclick = () => exportChat(node);
+    const importButton = el("button", "quiet", "⤒");
+    importButton.title = "Import a chat exported with ⤓. It takes the place of this chat"
+        + (keepChats ? ", which goes to Previous chats." : ", which is replaced.");
+    const importFile = el("input");
+    importFile.type = "file";
+    importFile.accept = ".json,application/json";
+    importFile.style.display = "none";
+    importFile.onchange = () => {
+        const file = importFile.files?.[0];
+        importFile.value = "";
+        if (file) importChat(node, file);
+    };
+    importButton.onclick = () => importFile.click();
+    if (keepChats) {
+        top.append(saved, fresh, purge, exportButton, importButton, importFile);
+    } else {
+        fresh.title = "Erase this chat and start an empty one (asks once).";
+        fresh.style.flex = "1";
+        top.append(fresh, exportButton, importButton, importFile);
+    }
+    const log = el("div", "h3chat-log");
+    const input = el("textarea", "h3chat-input");
+    input.placeholder = SPANISH
+        ? "Mensaje… (Enter: Chat · Ctrl+Enter: Prompt · Shift+Enter: nueva línea)"
+        : "Message… (Enter: Chat · Ctrl+Enter: Prompt · Shift+Enter: new line)";
+    const chatBtn = el("button", "", "💬 Chat");
+    chatBtn.title = SPANISH ? "Solo conversar: el LLM responde con palabras y no escribe prompts (Enter)."
+                            : "Just talk: the LLM answers in words and writes no prompt (Enter).";
+    const send = el("button", "", "✦ Prompt");
+    send.title = SPANISH
+        ? "Pedir un prompt de escena nueva (Ctrl+Enter). Con Auto N: el primero abre la historia y los demás la continúan solos, cada uno mirando el clip anterior."
+        : "Ask for a new-scene prompt (Ctrl+Enter). With Auto N: the first opens the story and the rest carry it on alone, each looking at the clip before.";
+    const sendClip = el("button", "cont", SPANISH ? "🎞 Continuar" : "🎞 Continue");
+    sendClip.title = SPANISH
+        ? "Pedir el prompt del siguiente clip, continuando el último clip del Bin sin corte. El LLM ve 4 momentos del clip y su último fotograma, cada uno como imagen aparte. Con Auto N: los N clips continúan solos."
+        : "Ask for the next clip's prompt, carrying on the newest Clip Bin clip without a cut. The LLM sees 4 moments of the clip and its last frame, each its own picture. With Auto N: N clips carry on alone.";
+    sendClip.onclick = () => startChain(node);
+    const autoEl = el("input", "h3chat-auto");
+    autoEl.type = "number";
+    autoEl.min = "0";
+    autoEl.max = String(AUTO_MAX);
+    autoEl.value = String(node.properties?.h3chat_auto ?? 0);
+    autoEl.title = SPANISH
+        ? "Auto: cuántos clips escribe el chat solo (0 = apagado). Con ✦ Prompt el primero abre una escena nueva; con 🎞 Continuar todos continúan el último clip del Bin. En cada vuelta mira el clip anterior, escribe el siguiente prompt sin corte hacia lo que pediste en el chat y lo lanza. Lo que escribas mientras corre se usa en la siguiente vuelta. Stop lo detiene."
+        : "Auto: how many clips the chat writes alone (0 = off). With ✦ Prompt the first opens a new scene; with 🎞 Continue they all carry on the newest Bin clip. Each turn it looks at the clip before, writes the next prompt without a cut toward what you asked in the chat, and runs it. What you type while it runs is used in the next turn. Stop ends it.";
+    autoEl.onchange = () => {
+        autoEl.value = String(autoCount(node));
+        node.properties = node.properties || {};
+        node.properties.h3chat_auto = Number(autoEl.value);
+    };
+    const autoRow = el("label", "h3chat-auto-row", "Auto ");
+    autoRow.title = autoEl.title;
+    autoRow.append(autoEl);
+    const reviewEl = el("input");
+    reviewEl.type = "checkbox";
+    reviewEl.checked = !!node.properties?.h3chat_review;
+    reviewEl.onchange = () => {
+        node.properties = node.properties || {};
+        node.properties.h3chat_review = reviewEl.checked;
+    };
+    const reviewRow = el("label", "h3chat-auto-row");
+    reviewRow.append(reviewEl, document.createTextNode(" Review"));
+    reviewRow.title = SPANISH
+        ? "Con Auto: antes de cada prompt el LLM revisa el último clip (8 momentos y el último frame) buscando fallos claros: anatomía, la acción pedida que no ocurre, cambios de identidad o ropa, video roto. Si falla, rechaza el clip (va a la carpeta rejected del Bin) y lo rehace con un prompt corregido, hasta 2 veces; si sigue fallando o no tiene arreglo, detiene todo. Al final revisa también el último clip. Usa la seed en randomize."
+        : "With Auto: before each prompt the LLM checks the newest clip (8 moments and its last frame) for clear failures: anatomy, the asked action not happening, identity or outfit changes, broken video. A failed clip is rejected (moved to the Bin's rejected folder) and made again with a corrected prompt, up to 2 times; if it keeps failing or cannot be fixed, everything stops. The last clip is checked too. Keep the seed on randomize.";
+    const stop = el("button", "quiet", "Stop");
+    stop.title = "Stop the waiting workflow.";
+    const buttons = el("div", "h3chat-row");
+    buttons.style.flexDirection = "column";
+    buttons.append(chatBtn, send, stop);
+    if (keepChats && globalThis.LiteGraph?.registered_node_types?.[BIN_NODES[0]]) {
+        buttons.insertBefore(sendClip, stop);
+        buttons.insertBefore(autoRow, stop);
+        buttons.insertBefore(reviewRow, stop);
+    }
+    if (keepChats && SCRIPT_TAB) {
+        const nextBtn = el("button", "cont", "▶ Clip");
+        nextBtn.style.display = "none";
+        nextBtn.onclick = () => { const n = nextClip(node); if (n) writeClip(node, n); };
+        buttons.insertBefore(nextBtn, stop);
+        node.h3chat.nextBtn = nextBtn;
+    }
+    const attach = el("button", "quiet", "📎");
+    attach.title = "Attach an image to your message (or paste it with Ctrl+V, or drop it here).";
+    const picker = el("input");
+    picker.type = "file";
+    picker.accept = "image/*";
+    picker.multiple = true;
+    picker.style.display = "none";
+    picker.onchange = () => { addAttachments(node, picker.files); picker.value = ""; };
+    attach.onclick = () => picker.click();
+    if (keepChats) buttons.prepend(attach, picker);
+    const pendingEl = el("div", "h3chat-pending");
+    pendingEl.style.display = "none";
+    const row = el("div", "h3chat-row");
+    row.append(input, buttons);
+    if (keepChats) {
+        buildFull(node, root, {top, purgePanel, statusEl, log, pendingEl, row});
+    } else {
+        root.append(top, statusEl, log, pendingEl, row);
+    }
+    if (keepChats) {
+        input.addEventListener("paste", e => {
+            const files = [...(e.clipboardData?.items || [])].filter(i => i.kind === "file").map(i => i.getAsFile());
+            if (files.some(f => f?.type?.startsWith("image/"))) {
+                e.preventDefault();
+                addAttachments(node, files);
+            }
+        });
+        for (const type of ["dragenter", "dragover"]) {
+            root.addEventListener(type, e => {
+                if ([...(e.dataTransfer?.types || [])].includes("Files")) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+            });
+        }
+        root.addEventListener("drop", e => {
+            if (!e.dataTransfer?.files?.length) return;
+            e.preventDefault();
+            e.stopPropagation();  // otherwise ComfyUI would load the image as a new node
+            addAttachments(node, e.dataTransfer.files);
+        });
+    }
+    for (const type of ["keydown", "keyup", "keypress"]) {
+        root.addEventListener(type, e => e.stopPropagation());
+    }
+    log.addEventListener("wheel", e => e.stopPropagation(), {passive: true});
+    input.addEventListener("keydown", e => {
+        if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            if (e.ctrlKey || e.metaKey) send.click(); else chatBtn.click();
+        }
+    });
+    chatBtn.onclick = () => sendMessage(node, false, null, "chat");
+    send.onclick = () => (keepChats && autoCount(node) && binName(node) ? startChain(node, true)
+                                                                         : sendMessage(node, false, null, "prompt"));
+    fresh.onclick = () => newChat(node);
+    saved.onchange = () => { if (saved.value !== "") openSaved(node, Number(saved.value)); };
+    stop.onclick = () => {
+        if (keepChats && readScript(node).auto?.on) stopAuto(node);
+        const running = ["waiting", "thinking"].includes(node.h3chat.status);
+        stopChain(node);
+        if (running) post(node, "stop");
+    };
+    Object.assign(node.h3chat, {root, statusEl, log, input, send, stop, autoEl, reviewEl, saved, fresh, purge, pendingEl, pending: [],
+                                keepChats, full: keepChats, status: "idle", note: "", execId: String(node.id)});
+    node.h3chat.stateWidget = widget(node, "chat_state");
+    hideWidget(node.h3chat.stateWidget);
+    if (keepChats) for (const name of FULL_HIDDEN) hideWidget(widget(node, name));
+    node.addDOMWidget("chat", "h3chat", root, {serialize: false, getMinHeight: () => (keepChats ? 560 : 320)});
+    render(node);
+}
+
+function matches(node, id) {
+    const parts = String(id).split(":");
+    return String(node.id) === String(id) || String(node.id) === parts[parts.length - 1];
+}
+
+function onState(detail) {
+    for (const node of nodes) {
+        if (!node.h3chat || !matches(node, detail.node)) continue;
+        node.h3chat.execId = String(detail.node);
+        node.h3chat.status = detail.status === "done" ? "done" : detail.status;
+        node.h3chat.note = detail.note || "";
+        node.h3chat.pictures = detail.pictures ?? null;
+        node.h3chat.newPictures = detail.fresh || [];
+        const state = readState(node);
+        writeState(node, {messages: detail.messages || [], chosen: detail.chosen || "", go: state.go,
+                          archive: state.archive, seen: detail.seen ?? state.seen, cont: state.cont,
+                          used: detail.used !== undefined ? detail.used : state.used, sequence: state.sequence});
+        if (node.h3chat.full && detail.script && typeof detail.script === "object") {
+            const typing = document.activeElement === node.h3chat.scriptEl;
+            const script = typing ? {...detail.script, text: readScript(node).text} : {...detail.script};
+            if (node.h3chat.autoStopped && script.auto) script.auto = {...script.auto, on: false, waiting: null};
+            writeScript(node, script);
+        }
+        render(node);
+        chainState(node, detail.status, detail.messages || []);
+    }
+}
+
+async function refresh(node) {
+    try {
+        const r = await api.fetchApi(`/directorchat/state?node=${encodeURIComponent(String(node.id))}`);
+        const data = await r.json();
+        if (data.status && data.status !== "idle") onState(data);
+    } catch {
+        // the server answers when the node is waiting; nothing to do otherwise
+    }
+}
+
+app.registerExtension({
+    name: "DirectorChat.Chat",
+    setup() {
+        api.addEventListener(EVENT, e => onState(e.detail || {}));
+        api.addEventListener("execution_interrupted", () => {
+            for (const node of nodes) {
+                if (node.h3chat?.chain) stopChain(node);
+                if (node.h3chat && ["waiting", "thinking"].includes(node.h3chat.status)) setStatus(node, "stopped");
+                if (node.h3chat?.full) clearRequest(node);
+                if (node.h3chat?.full && readScript(node).auto?.on) {
+                    stopAuto(node);
+                    setStatus(node, "stopped", SPANISH ? "auto detenido" : "auto stopped");
+                }
+            }
+        });
+        api.addEventListener("execution_error", () => {
+            for (const node of nodes) {
+                if (node.h3chat?.chain) stopChain(node, SPANISH ? "error en el workflow" : "workflow error");
+                if (node.h3chat?.full) clearRequest(node);
+                if (node.h3chat?.full && readScript(node).auto?.on) {
+                    stopAuto(node);
+                    setStatus(node, "stopped", SPANISH ? "auto detenido: error en el workflow" : "auto stopped: workflow error");
+                }
+            }
+        });
+        // auto mode: when a run that the chat sent a prompt into finishes, queue the next one
+        api.addEventListener("execution_success", () => {
+            for (const node of nodes) {
+                const chain = node.h3chat?.chain;
+                if (chain && chain.phase === "running") {
+                    if (chain.redo) {  // the corrected take is done: review it before going on
+                        chain.redo = false;
+                        chain.retry += 1;
+                        chain.phase = "next";
+                        setStatus(node, "queued");
+                        setTimeout(queueRun, 300);
+                    } else if (chain.review && chain.step === chain.total) {  // one more turn to check the last clip
+                        chain.step += 1;
+                        chain.retry = 0;
+                        chain.phase = "next";
+                        setStatus(node, "queued");
+                        setTimeout(queueRun, 300);
+                    } else if (chain.step >= chain.total) {
+                        node.h3chat.chain = null;
+                        setStatus(node, "idle", SPANISH ? `auto terminado: ${chain.total} clip(s)` : `auto done: ${chain.total} clip(s)`);
+                    } else {
+                        chain.step += 1;
+                        chain.retry = 0;
+                        chain.phase = "next";
+                        setStatus(node, "queued");
+                        setTimeout(queueRun, 300);
+                    }
+                    return;
+                }
+                if (node.h3chat?.full && node.h3chat.status === "done" && readScript(node).auto?.on) {
+                    node.h3chat.status = "idle";
+                    setTimeout(queueRun, 300);
+                    return;
+                }
+            }
+        });
+    },
+    async beforeRegisterNodeDef(nodeType, nodeData) {
+        const kind = NODES[nodeData?.name];
+        if (!kind) return;
+        const created = nodeType.prototype.onNodeCreated;
+        nodeType.prototype.onNodeCreated = function () {
+            const r = created?.apply(this, arguments);
+            nodes.add(this);
+            build(this, kind.keepChats);
+            const [w, h] = kind.keepChats ? [560, 860] : [460, 620];
+            if (this.size[0] < w || this.size[1] < h) this.setSize([Math.max(w, this.size[0]), Math.max(h, this.size[1])]);
+            setTimeout(() => refresh(this), 0);
+            return r;
+        };
+        const configured = nodeType.prototype.onConfigure;
+        nodeType.prototype.onConfigure = function () {
+            const r = configured?.apply(this, arguments);
+            if (this.h3chat) {
+                const skill = widget(this, "skill");  // older workflows have no skill saved
+                const choices = skill?.options?.values;
+                if (skill && Array.isArray(choices) && !choices.includes(skill.value)) skill.value = "none";
+                hideWidget(this.h3chat.stateWidget);
+                if (this.h3chat.full) {
+                    for (const name of FULL_HIDDEN) hideWidget(widget(this, name));
+                    setTimeout(() => migrateConnectedPictures(this), 0);  // links are in place after configure
+                }
+                this.h3chat.execId = String(this.id);
+                render(this);
+                setTimeout(() => refresh(this), 0);
+            }
+            return r;
+        };
+        const removed = nodeType.prototype.onRemoved;
+        nodeType.prototype.onRemoved = function () {
+            nodes.delete(this);
+            return removed?.apply(this, arguments);
+        };
+    },
+});
