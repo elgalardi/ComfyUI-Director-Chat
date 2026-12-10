@@ -1073,5 +1073,28 @@ class PromptChatTests(unittest.TestCase):
             self.assertEqual(sum(1 for part in user if part.get("type") == "image_url"), 12)
 
 
+    def test_auto_plan_spreads_the_idea_over_the_clips(self):
+        note = chat.chain_note(1, 4, fresh=True)
+        self.assertIn("split the whole idea into 4 parts", note)
+        self.assertIn("'Clip 4: <what happens>'", note)
+        self.assertNotIn("split", chat.chain_note(1, 1, fresh=True))
+        reply = ("Arranco tranquilo.\n\nClip 1: entra al bar\n- Clip 2: pide un trago\n**Clip 3:** la mira\n"
+                 "Clip 4 - se van juntos")
+        plan = chat.parse_plan(reply, 4)
+        self.assertEqual(plan, ["entra al bar", "pide un trago", "la mira", "se van juntos"])
+        self.assertIsNone(chat.parse_plan(reply, 5))  # a split that does not match the clips is not used
+        messages = [{"role": "assistant", "text": "x", "plan": ["a", "b"]},
+                    {"role": "assistant", "text": reply, "plan": plan}, {"role": "user", "text": "▶ Auto 2/4"}]
+        self.assertEqual(chat.latest_plan(messages), plan)
+        later = chat.chain_note(3, 4, plan=plan)
+        self.assertIn("Clip 1: entra al bar (done)", later)
+        self.assertIn("The next clip is Clip 3: write only its part (la mira)", later)
+        reviewed = chat.chain_note(3, 4, review=True, plan=plan)
+        self.assertTrue(reviewed.endswith("]"))
+        self.assertIn("A redo is the same part as before: Clip 2 (pide un trago)", reviewed)
+        state = chat._state(json.dumps({"messages": [{"role": "assistant", "text": reply, "plan": plan}]}))
+        self.assertEqual(state["messages"][0]["plan"], plan)
+
+
 if __name__ == "__main__":
     unittest.main()

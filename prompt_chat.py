@@ -203,24 +203,71 @@ def opening_note(total):
             "clip you will see its frames and write the next one, continuing it without a cut. Now write exactly "
             "ONE prompt: the FIRST clip, a new scene that opens the story the user asks for in THIS message (if "
             "earlier stories in this chat are different, they are finished)."
-            + FRESH_START + " Write the FIRST clip now"
+            + FRESH_START + plan_request(total) + " Write the FIRST clip now"
             + (" and closes it in this single clip." if total <= 1 else "; do not end the story yet.")
             + " reply: one short line for the user, in their language.]")
 
 
-def chain_note(step, total, review=False, retry=0, fresh=False, opening=False):
+def plan_request(total):
+    """Auto, first turn: split the idea over the clips before writing the first one."""
+    if total <= 1:
+        return ""
+    return (f" FIRST split the whole idea into {total} parts, one per clip, with a clear progression (opening, "
+            "build-up, peak, close); each part is what fits in ONE clip of the scene length you were given (about "
+            "one main action every 2-3 seconds): do not crowd the first clip with what belongs to later ones. Put "
+            f"that split at the end of your reply, one line per clip, exactly as 'Clip 1: <what happens>' ... "
+            f"'Clip {total}: <what happens>', in the user's language. Then write the prompt for Clip 1 only.")
+
+
+def parse_plan(text, total):
+    """The per-clip split an Auto run's first reply ends with ('Clip N: ...' lines), as a list or None."""
+    parts = {}
+    for match in re.finditer(r"^\s*[-*•]?\s*\**\s*clip\s*(\d+)\s*\**\s*[:\-–—·.]\s*(.+?)\s*$", str(text or ""),
+                             re.IGNORECASE | re.MULTILINE):
+        number = int(match.group(1))
+        if 1 <= number <= total and number not in parts:
+            parts[number] = match.group(2).strip(" *_").strip()[:400]
+    return [parts[n] for n in range(1, total + 1)] if len(parts) == total and total > 1 else None
+
+
+def latest_plan(messages):
+    """The split of the current Auto run: the newest one an assistant message holds."""
+    for message in reversed(messages or []):
+        if message.get("role") == "assistant" and isinstance(message.get("plan"), list):
+            return message["plan"]
+    return None
+
+
+def plan_note(plan, clip, redo=None):
+    """What the LLM planned for this clip (and for a redone one), so it neither forgets nor runs ahead."""
+    if not plan or not (1 <= clip <= len(plan)):
+        return ""
+    lines = "; ".join(f"Clip {n}: {part}" + (" (done)" if n < clip else "")
+                      for n, part in enumerate(plan, 1))
+    text = (f" YOUR PLAN for this Auto run: {lines}. The next clip is Clip {clip}: write only its part "
+            f"({plan[clip - 1]}), keep the later parts for their own clips. Adjust the plan only if what happened "
+            "in the clips forces it.")
+    if redo and 1 <= redo <= len(plan):
+        text += f" A redo is the same part as before: Clip {redo} ({plan[redo - 1]})."
+    return text
+
+
+def chain_note(step, total, review=False, retry=0, fresh=False, opening=False, plan=None):
     """Auto: the hidden instructions of one automatic turn (step of total). fresh: the chain began with Prompt, so
     its first turn opens the story; opening: the clip being reviewed is that opening one."""
     if fresh and step == 1:
         return opening_note(total)
     if review:
-        return review_note(step, total, retry, opening)
+        note = review_note(step, total, retry, opening)
+        extra = plan_request(total) if step == 1 else plan_note(plan, step, redo=step - 1 if step > 1 else None)
+        return note[:-1] + extra + "]" if extra and note.endswith("]") else note
     last = step >= total
     return (f"[AUTO {step}/{total}: the user lets you carry the story on alone, one clip per turn. The frames show "
             "where the newest clip ended. Write exactly ONE prompt: the next clip, continuing without a cut from its "
             "last frame (same people, outfits, place and light), moving the story toward what the user asked in this "
             "chat" + (". This is the last automatic clip: bring the story to a close." if last else
                       "; do not end the story yet.")
+            + (plan_request(total) if step == 1 else plan_note(plan, step))
             + " If the frames show a clear failure (another face or person, a deformed body, broken video), say it "
             "in one short line. reply: one short line for the user, in their language: what you saw and what comes "
             "next.]")
@@ -571,6 +618,8 @@ def _state(text):
                                        "continue": bool(item["auto"].get("continue"))}
                 if item.get("error"):
                     message["error"] = True
+                if isinstance(item.get("plan"), list) and 1 < len(item["plan"]) <= 60:
+                    message["plan"] = [str(part)[:400] for part in item["plan"]]  # an Auto run's split per clip
             else:
                 if item.get("note"):
                     message["note"] = str(item["note"])  # told to the LLM, not shown in the chat
@@ -2070,10 +2119,15 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
                     message["note"] = (message.get("note", "") + " "
                                        + chain_note(chain["step"], chain["total"], chain.get("review"),
                                                     chain.get("retry", 0), chain.get("fresh"),
-                                                    chain.get("opening"))).strip()
+                                                    chain.get("opening"),
+                                                    latest_plan(session["messages"]))).strip()
                 session["messages"].append(message)
                 reply()
                 last = session["messages"][-1]
+                if chain and chain["step"] == 1 and last["role"] == "assistant" and not last.get("error"):
+                    split = parse_plan(last.get("text", ""), int(chain["total"]))
+                    if split:
+                        last["plan"] = split  # the later turns of this Auto run follow it
                 stop_why = ""
                 finished = False
                 opens = bool(chain and chain.get("fresh") and chain["step"] == 1)  # Prompt + Auto: no clip yet

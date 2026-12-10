@@ -26,6 +26,10 @@
 - Image viewer: 🔍 on references and the browser, click on chat thumbnails.
 - ✎ renames a chat: the name shows in Previous chats, goes with exports and
   imports, and names the exported file.
+- Auto spreads the idea over the clips: its first turn splits it into one
+  part per clip ("Clip 1: …" lines at the end of the reply, shown in the chat),
+  writes only Clip 1, and every later turn is reminded of the split and of
+  which part comes next (a redo keeps the same part).
 - ✦ Prompt (and Auto started with it) is a fresh start: the LLM is told that
   states left by earlier stories of the same chat (clothes, wet skin,
   positions, place, props) do not carry over unless asked; later Auto turns
