@@ -133,10 +133,10 @@ const STYLE = `
 .h3chat-clip video{width:100%;height:100%;object-fit:cover;display:block}
 .h3chat-clip small{position:absolute;left:2px;bottom:2px;font-size:10px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.75)}
 .h3chat-viewer-stage video{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%}
-.h3chat-refbar{display:flex;align-items:center;gap:6px;font-size:11px;cursor:pointer;user-select:none;opacity:.85;
-  padding:1px 2px;border-radius:4px}
-.h3chat-refbar:hover{opacity:1;background:rgba(255,255,255,.06)}
-.h3chat-refbar .sum{opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h3chat-refbar{display:flex;align-items:center;gap:6px;font-size:11px;user-select:none}
+.h3chat-refbar .fold{cursor:pointer;padding:1px 6px;border-radius:4px;opacity:.9;background:rgba(255,255,255,.05)}
+.h3chat-refbar .fold:hover{opacity:1;background:rgba(255,255,255,.14)}
+.h3chat-refbar .fold.closed{opacity:.6}
 .h3chat-picker{position:absolute;inset:28px 0 0 0;z-index:5;display:flex;flex-direction:column;gap:6px;padding:8px;
   border-radius:6px;background:var(--comfy-menu-bg,#2a2a2a);border:1px solid var(--border-color,#555)}
 .h3chat-picker-grid{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));
@@ -1226,25 +1226,42 @@ async function videoToSample(node, at) {
     }
 }
 
-// The references (pictures, videos, audio) fold away above the chat; a line says what is in them.
+// Pictures, videos and audio each fold away on their own; the line above them shows what each holds.
+const FOLDS = [["pictures", "refsEl"], ["audios", "audiosEl"], ["videos", "videosEl"]];
+
+function foldState(node) {
+    const saved = node.properties?.h3chat_folds;
+    return saved && typeof saved === "object" ? saved : {};
+}
+
 function syncRefsFold(node) {
     const ui = node.h3chat;
     if (!ui.refBar) return;
-    const hidden = !!node.properties?.h3chat_refs_hidden;
-    for (const part of [ui.refsEl, ui.videosEl, ui.audiosEl]) {
-        if (part) part.style.display = hidden || part.dataset.off ? "none" : "";
+    const folded = foldState(node);
+    const counts = {
+        pictures: readRefs(node).length,
+        videos: widget(node, "video_refs") ? readVideos(node).length : null,
+        audios: widget(node, "audio_refs") ? readAudios(node).length : null,
+    };
+    const names = {pictures: say("Imágenes", "Pictures"), videos: say("Videos", "Videos"), audios: say("Audios", "Audio")};
+    ui.refBar.replaceChildren();
+    for (const [key, part] of FOLDS) {
+        const section = ui[part];
+        if (counts[key] === null) continue;  // the node has no such slots
+        const hidden = !!folded[key];
+        if (section) section.style.display = hidden || section.dataset.off ? "none" : "";
+        const chip = el("span", "fold" + (hidden ? " closed" : ""), `${hidden ? "▸" : "▾"} ${names[key]} (${counts[key]})`);
+        chip.title = hidden ? say(`Mostrar ${names[key].toLowerCase()}`, `Show ${names[key].toLowerCase()}`)
+                            : say(`Ocultar ${names[key].toLowerCase()}`, `Hide ${names[key].toLowerCase()}`);
+        chip.onclick = () => {
+            node.properties = node.properties || {};
+            node.properties.h3chat_folds = {...foldState(node), [key]: !hidden};
+            node.graph?.setDirtyCanvas?.(true, false);
+            if (!hidden && ui.labelRow) { ui.labelRow.style.display = "none"; ui.labelRow.replaceChildren(); }
+            syncRefsFold(node);
+        };
+        ui.refBar.appendChild(chip);
     }
-    if (hidden && ui.labelRow) { ui.labelRow.style.display = "none"; ui.labelRow.replaceChildren(); }
-    const pictures = readRefs(node).length;
-    const videos = widget(node, "video_refs") ? readVideos(node).length : 0;
-    const audios = widget(node, "audio_refs") ? readAudios(node).length : 0;
-    const parts = [say(`${pictures} imagen(es)`, `${pictures} picture(s)`)];
-    if (widget(node, "video_refs")) parts.push(say(`${videos} video(s)`, `${videos} video(s)`));
-    if (widget(node, "audio_refs")) parts.push(say(`${audios} audio(s)`, `${audios} audio(s)`));
-    ui.refBar.replaceChildren(el("b", "", (hidden ? "▸ " : "▾ ") + say("Referencias", "References")),
-                              el("span", "sum", parts.join(" · ")));
-    ui.refBar.title = hidden ? say("Mostrar imágenes, videos y audios", "Show pictures, videos and audio")
-                             : say("Ocultar imágenes, videos y audios", "Hide pictures, videos and audio");
 }
 
 function readAudios(node) {
@@ -2380,19 +2397,13 @@ function buildFull(node, root, parts) {
     tools.style.display = "none";
 
     const refBar = el("div", "h3chat-refbar");
-    refBar.onclick = () => {
-        node.properties = node.properties || {};
-        node.properties.h3chat_refs_hidden = !node.properties.h3chat_refs_hidden;
-        node.graph?.setDirtyCanvas?.(true, false);
-        syncRefsFold(node);
-    };
     const refsEl = el("div", "h3chat-refs");
     const videosEl = el("div", "h3chat-videos");
     const audiosEl = el("div", "h3chat-audios");
     const labelRow = el("div", "h3chat-tools");
     labelRow.style.display = "none";
     const chatPane = el("div", "h3chat-pane");
-    chatPane.append(parts.top, parts.purgePanel, tools, refBar, refsEl, videosEl, audiosEl, labelRow, parts.statusEl, parts.log, parts.pendingEl, parts.row);
+    chatPane.append(parts.top, parts.purgePanel, tools, refBar, refsEl, audiosEl, videosEl, labelRow, parts.statusEl, parts.log, parts.pendingEl, parts.row);
 
     const systemPane = el("div", "h3chat-pane");
     systemPane.style.display = "none";

@@ -26,6 +26,6 @@
 - Image viewer: 🔍 on references and the browser, click on chat thumbnails.
 - ✎ renames a chat: the name shows in Previous chats, goes with exports and
   imports, and names the exported file.
-- ▾ References folds the pictures, videos and audio away (a line counts them).
+- Pictures, audio and videos each fold away on their own (▾ Imágenes · Audios · Videos, with their count); the slots go in that order.
 - Local Qwen provider: its CLIP loader now lives in the providers module (it
   was lost when the old directors were removed).
