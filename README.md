@@ -57,6 +57,13 @@ Three tabs:
   sees the slots as `<Picture N>` on every message and is told which picture
   is new. Outputs `picture_1…picture_9` give the same pictures resized for
   MiniMax H3 Reference to Video; empty slots give nothing.
+  Under them, three **audio samples** (🔊 1–3) for voices and sounds, picked
+  with the same browser (it then lists audio files with their length, ▶ to
+  listen). ✎ labels one for the LLM (*Ana's voice*, *rain*), ✂ chooses the
+  part that is used (start and length, ▶ to hear it), ✕ takes it out. The LLM
+  cannot hear them: it is told each one's label and length as `<Audio N>`.
+  Outputs `audio_1…audio_3` give the cut parts: connect them to `ref_audio`
+  of MiniMax H3 Reference to Video (Ref2VA only; it takes 3 at most).
 - **System**: the system prompt.
 - **Settings**: every switch, each with a line saying what it does:
   Director's Craft, Adult realism, send the clip as video, reasoning, wait for
@@ -194,7 +201,7 @@ answers in plain text.
 
 The chosen prompt (`edit_prompt`), `validation`, `usage_stats`,
 `continuous_scene_count`, `debug_request`, `raw_response` (the conversation
-as text), `picture_1…picture_9` and `continue`.
+as text), `picture_1…picture_9`, `continue` and `audio_1…audio_3`.
 
 ## Install / update
 

@@ -383,11 +383,12 @@ class PromptChatTests(unittest.TestCase):
     def test_skill_input_only_on_the_full_chat(self):
         full = [i.id for i in chat.DirectorChat.define_schema().inputs]
         simple = [i.id for i in chat.DirectorChatSimple.define_schema().inputs]
-        self.assertEqual(full[-7:], ["skill", "references", "script", "system_preset", "director_craft", "adult_realism", "send_video"])
+        self.assertEqual(full[-8:], ["skill", "references", "script", "system_preset", "director_craft", "adult_realism", "send_video", "audio_refs"])
         self.assertNotIn("reference_images", full)  # the full chat has its own pictures
         self.assertIn("reference_images", simple)
-        self.assertEqual(len(chat.DirectorChat.define_schema().outputs), 16)
-        self.assertEqual(chat.DirectorChat.define_schema().outputs[-1].id, "continue")
+        outputs = [o.id for o in chat.DirectorChat.define_schema().outputs]
+        self.assertEqual(len(outputs), 19)
+        self.assertEqual(outputs[15:], ["continue", "audio_1", "audio_2", "audio_3"])  # new outputs go last
         self.assertEqual(len(chat.DirectorChatSimple.define_schema().outputs), 6)
         self.assertNotIn("skill", simple)
         self.assertTrue(chat.DirectorChat.validate_inputs(skill="Bible Builder"))  # an old workflow still runs
@@ -758,7 +759,10 @@ class PromptChatTests(unittest.TestCase):
         self.assertTrue(chat.DirectorChat.validate_inputs(system_preset="deleted file"))
         for cls in (chat.DirectorChat, chat.DirectorChatSimple):
             inputs = [i.id for i in cls.define_schema().inputs]
-            self.assertEqual(inputs[-4:], ["system_preset", "director_craft", "adult_realism", "send_video"])  # last: saved workflows keep their values
+            tail = ["system_preset", "director_craft", "adult_realism", "send_video"]
+            if cls.SKILLS:
+                tail.append("audio_refs")
+            self.assertEqual(inputs[-len(tail):], tail)  # last: saved workflows keep their values
 
     def test_auto_plain_markers(self):
         out = chat.parse_full("Bien.\n[VERDICT error: la cara cambia]\n[CONTINUE yes]\n[PROMPT clip=2]\nP\n[/PROMPT]")
@@ -936,13 +940,71 @@ class PromptChatTests(unittest.TestCase):
         self.assertEqual(chat.DirectorChat.execute(llm=None, wait_for_chat=True, chat_state=go).result[0], "Go prompt")
         with self.assertRaisesRegex(RuntimeError, "no prompt has been chosen"):
             chat.DirectorChat.execute(llm=None, wait_for_chat=False, chat_state="")
-        self.assertEqual(len(out.result), 16)
-        self.assertEqual(out.result[6:], tuple([None] * 9) + (False,))  # no pictures, not a continuation
+        self.assertEqual(len(out.result), 19)
+        self.assertEqual(out.result[6:], tuple([None] * 9) + (False,) + (None,) * 3)  # no pictures or audio, not a continuation
         cont = json.dumps({"chosen": "Next", "go": True, "cont": True})
         self.assertIs(chat.DirectorChat.execute(llm=None, wait_for_chat=True, chat_state=cont).result[15], True)
         self.assertEqual(out.result[3], 1)
         self.assertIn("User: hi", out.result[5])
         self.assertEqual(chat.DirectorChat.fingerprint_inputs(wait_for_chat=True, chat_state=go), go)
+
+    def _wav(self, path, seconds=2.0, rate=8000):
+        import math
+        import struct
+        import wave
+        with wave.open(str(path), "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(rate)
+            out.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(n / 10))) for n in range(int(seconds * rate))))
+
+    def test_audio_samples(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "voces"))
+            self._wav(os.path.join(root, "voces", "ana.wav"), 2.0)
+            open(os.path.join(root, "x.png"), "wb").close()
+            items = chat.clean_audios([{"name": "ana.wav", "subfolder": "voces", "label": " voz  de Ana ", "start": "0.5",
+                                        "length": 1}, {"name": "x.png"}, {"name": "../e.wav", "subfolder": ".."},
+                                       {"name": "b.mp3"}, {"name": "c.flac"}, {"name": "d.ogg"}])
+            self.assertEqual(len(items), 3)  # the picture and the path outside input are dropped; 3 at most
+            self.assertEqual(items[0], {"name": "ana.wav", "subfolder": "voces", "label": "voz de Ana", "start": 0.5,
+                                        "length": 1.0})
+            self.assertEqual(chat.audio_seconds(os.path.join(root, "voces", "ana.wav")), 2.0)
+            sound = chat.load_audio_ref(items[0], root)
+            self.assertEqual(sound["sample_rate"], 8000)
+            self.assertEqual(tuple(sound["waveform"].shape), (1, 1, 8000))  # 1 s from 0.5 s
+            whole = chat.load_audio_ref(dict(items[0], start=0, length=0), root)
+            self.assertEqual(whole["waveform"].shape[-1], 16000)
+            self.assertIsNone(chat.load_audio_ref({"name": "none.wav", "subfolder": ""}, root))
+            note = chat.audio_note(items[:1] + [{"name": "lluvia.wav", "subfolder": "", "label": ""}], root)
+            self.assertIn("<Audio 1> — voz de Ana: 1.0 s (seconds 0.5-1.5 of the file)", note)
+            self.assertIn("<Audio 2> — no label", note)
+            self.assertIn("You cannot hear them", note)
+            self.assertEqual(chat.audio_note([]), "")
+            listed = chat.browse_input("", root=root, kind="audio")
+            self.assertEqual(listed["folders"], [{"name": "voces", "pictures": 1}])
+            self.assertEqual(listed["images"], [])
+            inside = chat.browse_input("voces", root=root, kind="audio")["images"]
+            self.assertEqual([(i["name"], i["seconds"]) for i in inside], [("ana.wav", 2.0)])
+            self.assertEqual([i["name"] for i in chat.browse_input("", root=root)["images"]], ["x.png"])
+            original = chat.reference_path
+            chat.reference_path = lambda ref, r=None: original(ref, root)
+            try:
+                out = chat.DirectorChat._out("P", "test", 0, [], refs=[], audios=items[:1]).result
+            finally:
+                chat.reference_path = original
+            self.assertEqual(len(out), 19)
+            self.assertEqual(out[-3]["waveform"].shape[-1], 8000)
+            self.assertIsNone(out[-2])
+            self.assertIn("1 audio(s)", out[1])
+
+    def test_the_llm_is_told_about_the_audio_samples(self):
+        llm = FakeLLM([json.dumps({"reply": "ok", "prompts": []})])
+        chat.answer(llm, "S", [{"role": "user", "text": "hola"}], [], 1000,
+                    audios=[{"name": "ana.wav", "subfolder": "", "label": "voz de Ana", "start": 0, "length": 0}])
+        system = llm.payloads[0]["messages"][0]["content"]
+        self.assertIn("AUDIO REFERENCES", system)
+        self.assertIn("<Audio 1> — voz de Ana", system)
 
 
 if __name__ == "__main__":

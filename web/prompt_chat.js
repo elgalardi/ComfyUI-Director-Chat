@@ -89,6 +89,28 @@ const STYLE = `
 .h3chat-ref:hover .x,.h3chat-ref:hover .ed{display:block}
 .h3chat-ref .lab{position:absolute;left:0;right:0;bottom:0;font-size:9px;padding:1px 2px;background:rgba(0,0,0,.7);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.h3chat-audios{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.h3chat-audio{position:relative;display:flex;align-items:center;gap:4px;min-width:0;height:24px;padding:0 4px;border-radius:5px;
+  cursor:pointer;font-size:10px;background:var(--comfy-input-bg,#222);border:1px dashed var(--border-color,#555);opacity:.5}
+.h3chat-audio.full{border:1px solid #a87fd8;opacity:1}
+.h3chat-audio.next{opacity:.9;border-color:#7fa8d8;justify-content:center}
+.h3chat-audio.over{outline:2px solid #e6c25a}
+.h3chat-audio .name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h3chat-audio .num{font-weight:bold;color:#c9a8f0}
+.h3chat-audio .span{opacity:.7;white-space:nowrap}
+.h3chat-audio .btn{padding:0 3px;border-radius:4px;background:rgba(0,0,0,.45)}
+.h3chat-audio .btn:hover{background:rgba(255,255,255,.18)}
+.h3chat-audio .x{background:rgba(120,30,30,.9)}
+.h3chat-audio .ed,.h3chat-audio .cut,.h3chat-audio .x{display:none}
+.h3chat-audio:hover .ed,.h3chat-audio:hover .cut,.h3chat-audio:hover .x{display:inline}
+.h3chat-sound{display:flex;flex-direction:column;align-items:center;justify-content:center;aspect-ratio:3/4;font-size:28px;
+  background:#1f1a2a;gap:2px}
+.h3chat-sound small{font-size:10px;opacity:.8}
+.h3chat-play{position:absolute;left:2px;top:2px;padding:0 5px;font-size:11px;line-height:16px;background:#000a;border:none;
+  border-radius:4px;cursor:pointer;color:#eee}
+.h3chat-play:hover{background:#2f6b3f}
+.h3chat-cut input[type=number]{width:64px;padding:3px;border-radius:6px;font:inherit;color:inherit;
+  background:var(--comfy-input-bg,#222);border:1px solid var(--border-color,#444)}
 .h3chat-picker{position:absolute;inset:28px 0 0 0;z-index:5;display:flex;flex-direction:column;gap:6px;padding:8px;
   border-radius:6px;background:var(--comfy-menu-bg,#2a2a2a);border:1px solid var(--border-color,#555)}
 .h3chat-picker-grid{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));
@@ -330,12 +352,13 @@ async function post(node, action, text = "", images = undefined, extra = {}) {
     const sendVideo = widget(node, "send_video")?.value;
     const adultRealism = widget(node, "adult_realism")?.value;
     const references = node.h3chat.full ? readRefs(node) : undefined;
+    const audioRefs = node.h3chat.full && widget(node, "audio_refs") ? readAudios(node) : undefined;
     const script = node.h3chat.full && widget(node, "script") ? readScript(node) : undefined;
     try {
         const r = await api.fetchApi("/directorchat/action", {
             method: "POST", headers: {"Content-Type": "application/json"},
             body: JSON.stringify({node: node.h3chat.execId, action, text, system, system_preset: systemPreset, director_craft: directorCraft, adult_realism: adultRealism, send_video: sendVideo, reasoning, images, references, script,
-                                  ...extra}),
+                                  audio_refs: audioRefs, ...extra}),
         });
         const data = await r.json();
         if (!data.ok) setStatus(node, "idle", data.error || "the chat is not running");
@@ -450,6 +473,7 @@ function render(node) {
     if (ui.full) {
         syncTools(node);
         renderRefs(node);
+        renderAudios(node);
         renderScript(node);
     }
     setStatus(node, ui.status, ui.note);
@@ -780,7 +804,7 @@ function openSaved(node, index) {
 // ---- Export / import: the whole chat as a .json file, to load it again in any workflow ----
 const EXPORT_FORMAT = "h3_prompt_chat";
 const EXPORT_SETTINGS = ["system_preset", "system_prompt", "references", "reasoning", "max_tokens", "director_craft",
-                         "adult_realism", "send_video"];
+                         "adult_realism", "send_video", "audio_refs"];
 
 function exportChat(node) {
     const state = readState(node);
@@ -828,6 +852,7 @@ async function importChat(node, file) {
                    ui.keepChats ? readState(node).archive : []);
     if (ui.full) {
         renderRefs(node);
+        renderAudios(node);
         syncSystem(node, true);
     }
     render(node);
@@ -838,8 +863,256 @@ async function importChat(node, file) {
 const AUTO_MAX = 20;  // as in prompt_chat.py
 const SCRIPT_TAB = false;  // the Script tab (script, ▶ Clip, auto mode) is switched off for now
 const FULL_HIDDEN = ["system_prompt", "wait_for_chat", "max_tokens", "reasoning", "skill", "references", "script",
-                     "system_preset", "director_craft", "adult_realism", "send_video"];
+                     "system_preset", "director_craft", "adult_realism", "send_video", "audio_refs"];
 const MAX_REFS = 9;
+const MAX_AUDIOS = 3;  // MiniMax H3 Reference to Video: ref_audio_1..3 (<Audio 1..3>)
+const AUDIO_EXT = /\.(wav|mp3|flac|ogg|m4a|opus|aac)$/i;
+const isAudioFile = f => f.type?.startsWith("audio/") || AUDIO_EXT.test(f.name || "");
+
+function readAudios(node) {
+    try {
+        const list = JSON.parse(widget(node, "audio_refs")?.value || "[]");
+        return Array.isArray(list) ? list.filter(r => r && r.name).slice(0, MAX_AUDIOS) : [];
+    } catch {
+        return [];
+    }
+}
+
+function writeAudios(node, list) {
+    const w = widget(node, "audio_refs");
+    if (!w) return;
+    w.value = JSON.stringify(list.slice(0, MAX_AUDIOS));
+    w.callback?.(w.value);
+    node.graph?.setDirtyCanvas?.(true, false);
+    renderAudios(node);
+}
+
+function clock(seconds) {
+    if (seconds == null || !isFinite(seconds)) return "?";
+    const m = Math.floor(seconds / 60), sec = seconds - m * 60;
+    return `${m}:${sec < 10 ? "0" : ""}${sec.toFixed(seconds < 60 && seconds % 1 ? 1 : 0)}`;
+}
+
+// One shared player: ▶ on a sample (its cut part) or on a file of the browser. Pressing it again stops it.
+const player = {audio: null, key: "", stopAt: null, button: null};
+
+function stopSound() {
+    if (player.audio) player.audio.pause();
+    if (player.button) player.button.textContent = "▶";
+    player.key = "";
+    player.button = null;
+}
+
+function playSound(url, button, start = 0, end = null) {
+    const key = `${url}|${start}|${end}`;
+    if (player.key === key) return stopSound();
+    stopSound();
+    if (!player.audio) {
+        player.audio = new Audio();
+        player.audio.addEventListener("timeupdate", () => {
+            if (player.stopAt != null && player.audio.currentTime >= player.stopAt) stopSound();
+        });
+        player.audio.addEventListener("ended", stopSound);
+    }
+    const audio = player.audio;
+    player.key = key;
+    player.stopAt = end;
+    player.button = button;
+    if (button) button.textContent = "■";
+    const begin = () => {
+        try { audio.currentTime = start || 0; } catch {}
+        audio.play().catch(() => stopSound());
+    };
+    if (audio.src !== url) {
+        audio.src = url;
+        audio.addEventListener("loadedmetadata", begin, {once: true});
+        audio.load();
+    } else begin();
+}
+
+function audioLength(item) {  // seconds of the part used, when the file's length is known
+    const total = item.seconds;
+    const start = item.start || 0;
+    const end = item.length ? start + item.length : total;
+    if (end == null) return null;
+    return Math.max(0, Math.min(end, total ?? end) - start);
+}
+
+async function fillAudioSeconds(node) {  // the file lengths, for the slots (asked once per file)
+    const list = readAudios(node);
+    let changed = false;
+    for (const item of list) {
+        if (item.seconds != null) continue;
+        try {
+            const q = new URLSearchParams({path: `${item.subfolder ? item.subfolder + "/" : ""}${item.name}`});
+            const r = await (await api.fetchApi(`/directorchat/audio_info?${q}`)).json();
+            if (r.ok) { item.seconds = r.seconds; changed = true; }
+        } catch {}
+    }
+    if (changed) writeAudios(node, list);
+}
+
+function renderAudios(node) {
+    const ui = node.h3chat;
+    if (!ui.audiosEl) return;
+    if (!widget(node, "audio_refs")) { ui.audiosEl.style.display = "none"; return; }
+    const list = readAudios(node);
+    ui.audiosEl.replaceChildren();
+    for (let i = 0; i < MAX_AUDIOS; i++) {
+        const item = list[i];
+        const slot = el("div", "h3chat-audio" + (item ? " full" : i === list.length ? " next" : ""));
+        if (item) {
+            const path = `${item.subfolder ? item.subfolder + "/" : ""}${item.name}`;
+            const cut = item.start || item.length;
+            const used = audioLength(item);
+            const play = el("span", "btn", "▶");
+            play.title = say("Escuchar la parte que se usa", "Listen to the part that is used");
+            play.onclick = e => {
+                e.stopPropagation();
+                playSound(inputUrl(item), play, item.start || 0, item.length ? (item.start || 0) + item.length : null);
+            };
+            const ed = el("span", "btn ed", "✎");
+            ed.title = say("Etiqueta para el LLM: voz de Ana, lluvia, risa…", "Label for the LLM: Ana's voice, rain, laugh…");
+            ed.onclick = e => { e.stopPropagation(); editAudioLabel(node, i); };
+            const scissors = el("span", "btn cut", "✂");
+            scissors.title = say("Elegir qué parte se usa (inicio y duración)", "Choose the part that is used (start and length)");
+            scissors.onclick = e => { e.stopPropagation(); editAudioCut(node, i); };
+            const x = el("span", "btn x", "✕");
+            x.title = say("Quitar este audio", "Remove this audio");
+            x.onclick = e => {
+                e.stopPropagation();
+                stopSound();
+                const current = readAudios(node);
+                current.splice(i, 1);
+                writeAudios(node, current);
+            };
+            slot.append(el("span", "num", `🔊${i + 1}`), play,
+                        el("span", "name", item.label || item.name),
+                        el("span", "span", (cut ? "✂ " : "") + clock(used)), ed, scissors, x);
+            slot.title = `Audio ${i + 1} (<Audio ${i + 1}>): ${path}` + (item.label ? ` — ${item.label}` : "") +
+                (cut ? `\n${say("Usa", "Uses")} ${clock(item.start || 0)}–${item.length ? clock((item.start || 0) + item.length) : say("final", "end")}` : "") +
+                "\n" + say("Clic para cambiarlo.", "Click to change it.");
+            slot.onclick = () => openPicker(node, i, "audio");
+        } else {
+            slot.textContent = i === list.length ? say("＋ Audio", "＋ Audio") : "";
+            slot.title = i === list.length ? say("Añadir un audio de referencia (voz, sonido, música) desde input, subirlo o soltarlo aquí. Va a ref_audio del Ref2VA.",
+                                                 "Add a reference audio (voice, sound, music) from input, upload it or drop it here. It goes to ref_audio of Ref2VA.") : "";
+            if (i === list.length) slot.onclick = () => openPicker(node, i, "audio");
+        }
+        slot.addEventListener("dragover", e => {
+            if ([...(e.dataTransfer?.types || [])].includes("Files")) {
+                e.preventDefault();
+                e.stopPropagation();
+                slot.classList.add("over");
+            }
+        });
+        slot.addEventListener("dragleave", () => slot.classList.remove("over"));
+        slot.addEventListener("drop", async e => {
+            slot.classList.remove("over");
+            const files = [...(e.dataTransfer?.files || [])].filter(isAudioFile);
+            if (!files.length) return;
+            e.preventDefault();
+            e.stopPropagation();
+            try {
+                setAudio(node, Math.min(i, readAudios(node).length), await uploadInput(files[0]));
+            } catch (error) {
+                setStatus(node, ui.status, String(error.message || error));
+            }
+        });
+        ui.audiosEl.appendChild(slot);
+    }
+    if (list.some(item => item.seconds == null)) fillAudioSeconds(node);
+}
+
+function setAudio(node, at, item) {
+    const list = readAudios(node);
+    const old = list[at];
+    const entry = {name: item.name, subfolder: item.subfolder || "", label: old?.label || "",
+                   start: 0, length: 0, seconds: item.seconds ?? null};
+    if (at < list.length) list[at] = entry; else list.push(entry);
+    writeAudios(node, list);
+}
+
+function editAudioLabel(node, at) {
+    const ui = node.h3chat;
+    const list = readAudios(node);
+    if (!list[at]) return;
+    ui.labelRow.replaceChildren();
+    const input = el("input", "h3chat-ref-label");
+    input.type = "text";
+    input.maxLength = 60;
+    input.value = list[at].label || "";
+    input.placeholder = say("qué es para el LLM: voz de Ana, lluvia, risa, música de fondo…",
+                            "what it is for the LLM: Ana's voice, rain, laugh, background music…");
+    input.style.flex = "1";
+    const ok = el("button", "", "OK");
+    const cancel = el("button", "quiet", "✕");
+    const close = () => { ui.labelRow.style.display = "none"; ui.labelRow.replaceChildren(); };
+    const save = () => {
+        const current = readAudios(node);
+        if (current[at]) current[at] = {...current[at], label: input.value.trim().slice(0, 60)};
+        writeAudios(node, current);
+        close();
+    };
+    ok.onclick = save;
+    cancel.onclick = close;
+    input.addEventListener("keydown", e => {
+        if (e.key === "Enter") { e.preventDefault(); save(); }
+        if (e.key === "Escape") close();
+    });
+    ui.labelRow.append(el("span", "", `Audio ${at + 1}`), input, ok, cancel);
+    ui.labelRow.style.display = "";
+    input.focus();
+}
+
+function editAudioCut(node, at) {
+    const ui = node.h3chat;
+    const list = readAudios(node);
+    const item = list[at];
+    if (!item) return;
+    ui.labelRow.replaceChildren();
+    const total = item.seconds;
+    const number = (value, title) => {
+        const input = el("input");
+        input.type = "number";
+        input.min = "0";
+        input.step = "0.1";
+        if (total) input.max = String(total);
+        input.value = String(value || 0);
+        input.title = title;
+        return input;
+    };
+    const start = number(item.start, say("Segundo donde empieza", "Second where it starts"));
+    const length = number(item.length, say("Cuántos segundos usar (0 = hasta el final)", "How many seconds to use (0 = to the end)"));
+    const read = () => ({s: Math.max(0, Number(start.value) || 0), l: Math.max(0, Number(length.value) || 0)});
+    const play = el("button", "", "▶");
+    play.title = say("Escuchar esta parte", "Listen to this part");
+    play.onclick = () => { const v = read(); playSound(inputUrl(item), play, v.s, v.l ? v.s + v.l : null); };
+    const ok = el("button", "", "OK");
+    const whole = el("button", "quiet", say("Todo", "Whole"));
+    whole.title = say("Usar el archivo entero", "Use the whole file");
+    const cancel = el("button", "quiet", "✕");
+    const close = () => { stopSound(); ui.labelRow.style.display = "none"; ui.labelRow.replaceChildren(); };
+    const save = (s, l) => {
+        const current = readAudios(node);
+        if (current[at]) current[at] = {...current[at], start: Math.round(s * 100) / 100, length: Math.round(l * 100) / 100};
+        writeAudios(node, current);
+        close();
+    };
+    ok.onclick = () => { const v = read(); save(v.s, v.l); };
+    whole.onclick = () => save(0, 0);
+    cancel.onclick = close;
+    for (const input of [start, length]) input.addEventListener("keydown", e => {
+        if (e.key === "Enter") { e.preventDefault(); ok.click(); }
+        if (e.key === "Escape") close();
+    });
+    const row = el("span", "h3chat-cut h3chat-tools");
+    row.append(say("desde", "from"), start, say("s, usar", "s, use"), length,
+               say(`s (0 = hasta el final) · el archivo dura ${clock(total)}`, `s (0 = to the end) · the file lasts ${clock(total)}`));
+    ui.labelRow.append(el("span", "", `✂ Audio ${at + 1}`), row, play, ok, whole, cancel);
+    ui.labelRow.style.display = "";
+    start.focus();
+}
 
 function readRefs(node) {
     try {
@@ -1027,8 +1300,23 @@ function dropRefsOf(node, path, folder) {
     return list.length - kept.length;
 }
 
-async function openPicker(node, at) {
+function dropAudiosOf(node, path, folder) {
+    if (!widget(node, "audio_refs")) return 0;
+    const list = readAudios(node);
+    const kept = list.filter(item => {
+        const sub = (item.subfolder || "").replace(/\\/g, "/");
+        if (folder) return !(sub === path || sub.startsWith(path + "/"));
+        return `${sub ? sub + "/" : ""}${item.name}` !== path;
+    });
+    if (kept.length !== list.length) writeAudios(node, kept);
+    return list.length - kept.length;
+}
+
+async function openPicker(node, at, kind = "picture") {
     const ui = node.h3chat;
+    const audio = kind === "audio";
+    const choose = item => (audio ? setAudio(node, at, item) : setRef(node, at, item));
+    const fits = f => (audio ? isAudioFile(f) : f.type.startsWith("image/"));
     ui.picker?.remove();
     let folder = String(node.properties?.h3chat_folder || "");
     const box = el("div", "h3chat-picker");
@@ -1039,15 +1327,18 @@ async function openPicker(node, at) {
     const makeFolder = el("button", "", say("＋ Carpeta", "＋ Folder"));
     makeFolder.title = say("Crear una carpeta aquí", "Create a folder here");
     const upload = el("button", "", say("Subir…", "Upload…"));
-    upload.title = say("Subir imágenes a esta carpeta (también puedes soltarlas aquí). Una sola se pone en la casilla.",
-                       "Upload pictures to this folder (or drop them here). A single one goes into the slot.");
+    upload.title = audio
+        ? say("Subir audios a esta carpeta (también puedes soltarlos aquí). Uno solo se pone en la casilla.",
+              "Upload audio files to this folder (or drop them here). A single one goes into the slot.")
+        : say("Subir imágenes a esta carpeta (también puedes soltarlas aquí). Una sola se pone en la casilla.",
+              "Upload pictures to this folder (or drop them here). A single one goes into the slot.");
     const file = el("input");
     file.type = "file";
-    file.accept = "image/*";
+    file.accept = audio ? "audio/*,.wav,.mp3,.flac,.ogg,.m4a,.opus,.aac" : "image/*";
     file.multiple = true;
     file.style.display = "none";
     const close = el("button", "quiet", "✕");
-    head.append(el("b", "", `Picture ${at + 1}`), search, makeFolder, upload, file, close);
+    head.append(el("b", "", audio ? `🔊 Audio ${at + 1}` : `Picture ${at + 1}`), search, makeFolder, upload, file, close);
     const crumbs = el("div", "h3chat-crumbs");
     const bar = el("div", "h3chat-tools");  // folder name or delete confirmation
     bar.style.display = "none";
@@ -1056,7 +1347,7 @@ async function openPicker(node, at) {
     box.append(head, crumbs, bar, grid);
     ui.root.appendChild(box);
     ui.picker = box;
-    const done = () => { box.remove(); ui.picker = null; };
+    const done = () => { stopSound(); box.remove(); ui.picker = null; };
     close.onclick = done;
 
     const remember = () => {
@@ -1087,7 +1378,7 @@ async function openPicker(node, at) {
         let data;
         try {
             const q = search.value.trim();
-            data = await (await api.fetchApi(`/directorchat/browse?folder=${encodeURIComponent(folder)}&q=${encodeURIComponent(q)}`)).json();
+            data = await (await api.fetchApi(`/directorchat/browse?folder=${encodeURIComponent(folder)}&q=${encodeURIComponent(q)}&kind=${kind}`)).json();
             if (!data.ok) throw new Error(data.error || "error");
         } catch (error) {
             if (mine !== ticket) return;
@@ -1111,9 +1402,23 @@ async function openPicker(node, at) {
             fig.appendChild(trashButton(path, true, item.pictures));
             grid.appendChild(fig);
         }
-        const viewList = (data.images || []).map(item => ({
+        if (audio) (data.images || []).forEach(item => {
+            const path = `${item.subfolder ? item.subfolder + "/" : ""}${item.name}`;
+            const fig = el("figure");
+            const tile = el("div", "h3chat-sound");
+            tile.append("🎵", el("small", "", clock(item.seconds)));
+            const play = el("button", "h3chat-play", "▶");
+            play.title = say("Escuchar", "Listen");
+            play.onclick = e => { e.stopPropagation(); playSound(inputUrl(item), play); };
+            fig.title = path;
+            fig.append(tile, el("figcaption", "", search.value.trim() ? path : item.name), play);
+            fig.onclick = () => { choose(item); done(); };
+            fig.appendChild(trashButton(path, false, 1));
+            grid.appendChild(fig);
+        });
+        const viewList = audio ? [] : (data.images || []).map(item => ({
             url: inputUrl(item), caption: `${item.subfolder ? item.subfolder + "/" : ""}${item.name}`}));
-        (data.images || []).forEach((item, n) => {
+        (audio ? [] : data.images || []).forEach((item, n) => {
             const path = viewList[n].caption;
             const fig = el("figure");
             const img = el("img");
@@ -1129,7 +1434,8 @@ async function openPicker(node, at) {
             grid.appendChild(fig);
         });
         if (!grid.children.length || (grid.children.length === 1 && folder && !search.value.trim())) {
-            grid.appendChild(el("div", "h3chat-empty", say("No hay imágenes aquí.", "No pictures here.")));
+            grid.appendChild(el("div", "h3chat-empty", audio ? say("No hay audios aquí.", "No audio files here.")
+                                                              : say("No hay imágenes aquí.", "No pictures here.")));
         }
         if (data.more) grid.appendChild(el("div", "h3chat-empty", say("Hay más: usa la búsqueda.", "More here: use the search.")));
     };
@@ -1153,7 +1459,7 @@ async function openPicker(node, at) {
                     const r = await (await api.fetchApi("/directorchat/input_trash", {method: "POST",
                         headers: {"Content-Type": "application/json"}, body: JSON.stringify({path})})).json();
                     if (!r.ok) throw new Error(r.error || "error");
-                    const freed = dropRefsOf(node, path, isFolder);
+                    const freed = dropRefsOf(node, path, isFolder) + dropAudiosOf(node, path, isFolder);
                     closeBar();
                     setStatus(node, ui.status, say(`movido a input/_papelera: ${path}`, `moved to input/_papelera: ${path}`)
                         + (freed ? say(` (quitado de ${freed} casilla(s))`, ` (taken out of ${freed} slot(s))`) : ""));
@@ -1204,7 +1510,7 @@ async function openPicker(node, at) {
     };
 
     const send = async files => {
-        files = [...(files || [])].filter(f => f.type.startsWith("image/"));
+        files = [...(files || [])].filter(fits);
         if (!files.length) return;
         grid.textContent = say("Subiendo…", "Uploading…");
         const refs = [];
@@ -1215,7 +1521,7 @@ async function openPicker(node, at) {
                 setStatus(node, ui.status, String(error.message || error));
             }
         }
-        if (files.length === 1 && refs.length === 1) { setRef(node, at, refs[0]); done(); return; }
+        if (files.length === 1 && refs.length === 1) { choose(refs[0]); done(); return; }
         load();
     };
     upload.onclick = () => file.click();
@@ -1656,10 +1962,11 @@ function buildFull(node, root, parts) {
     tools.style.display = "none";
 
     const refsEl = el("div", "h3chat-refs");
+    const audiosEl = el("div", "h3chat-audios");
     const labelRow = el("div", "h3chat-tools");
     labelRow.style.display = "none";
     const chatPane = el("div", "h3chat-pane");
-    chatPane.append(parts.top, parts.purgePanel, tools, refsEl, labelRow, parts.statusEl, parts.log, parts.pendingEl, parts.row);
+    chatPane.append(parts.top, parts.purgePanel, tools, refsEl, audiosEl, labelRow, parts.statusEl, parts.log, parts.pendingEl, parts.row);
 
     const systemPane = el("div", "h3chat-pane");
     systemPane.style.display = "none";
@@ -1756,7 +2063,7 @@ function buildFull(node, root, parts) {
     ui.showTab = show;
     systemEl.addEventListener("wheel", e => e.stopPropagation(), {passive: true});
     root.append(tabs, chatPane, scriptPane, systemPane, settingsPane);
-    Object.assign(ui, {reasoningEl, refsEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl, adultEl});
+    Object.assign(ui, {reasoningEl, refsEl, audiosEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl, adultEl});
 }
 
 function build(node, keepChats) {
