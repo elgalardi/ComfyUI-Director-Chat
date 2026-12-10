@@ -14,6 +14,11 @@
   listen), labelled for the LLM and cut to the part that is used. The LLM is
   told them as `<Audio 1…3>`; outputs `audio_1…audio_3` go to `ref_audio` of
   MiniMax H3 Reference to Video.
+- Reference videos: two slots (browser with length and hover preview, label,
+  cut up to 15 s with a player for the part, its sound on or off, →🔉 to
+  take the sound to an Audio slot). The LLM sees 6 frames of each; outputs
+  `video_1/2` (24 fps, 768 short edge) and `video_audio_1/2` go to Ref2VA.
+  The audio samples' `<Audio N>` follow the videos' sounds, as in H3.
 - Adult realism is now **Adult detail (NSFW)**: it is about precision in any
   style (photoreal, anime, 3D), and it now also covers the act itself
   (penetration, rubbing and friction, oral and manual, rhythm, response).

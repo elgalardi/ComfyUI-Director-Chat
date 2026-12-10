@@ -383,12 +383,13 @@ class PromptChatTests(unittest.TestCase):
     def test_skill_input_only_on_the_full_chat(self):
         full = [i.id for i in chat.DirectorChat.define_schema().inputs]
         simple = [i.id for i in chat.DirectorChatSimple.define_schema().inputs]
-        self.assertEqual(full[-8:], ["skill", "references", "script", "system_preset", "director_craft", "adult_detail", "send_video", "audio_refs"])
+        self.assertEqual(full[-9:], ["skill", "references", "script", "system_preset", "director_craft", "adult_detail", "send_video", "audio_refs", "video_refs"])
         self.assertNotIn("reference_images", full)  # the full chat has its own pictures
         self.assertIn("reference_images", simple)
         outputs = [o.id for o in chat.DirectorChat.define_schema().outputs]
-        self.assertEqual(len(outputs), 19)
-        self.assertEqual(outputs[15:], ["continue", "audio_1", "audio_2", "audio_3"])  # new outputs go last
+        self.assertEqual(len(outputs), 23)
+        self.assertEqual(outputs[15:], ["continue", "audio_1", "audio_2", "audio_3", "video_1", "video_2",
+                                        "video_audio_1", "video_audio_2"])  # new outputs go last
         self.assertEqual(len(chat.DirectorChatSimple.define_schema().outputs), 6)
         self.assertNotIn("skill", simple)
         self.assertTrue(chat.DirectorChat.validate_inputs(skill="Bible Builder"))  # an old workflow still runs
@@ -761,7 +762,7 @@ class PromptChatTests(unittest.TestCase):
             inputs = [i.id for i in cls.define_schema().inputs]
             tail = ["system_preset", "director_craft", "adult_detail", "send_video"]
             if cls.SKILLS:
-                tail.append("audio_refs")
+                tail += ["audio_refs", "video_refs"]
             self.assertEqual(inputs[-len(tail):], tail)  # last: saved workflows keep their values
 
     def test_auto_plain_markers(self):
@@ -940,8 +941,8 @@ class PromptChatTests(unittest.TestCase):
         self.assertEqual(chat.DirectorChat.execute(llm=None, wait_for_chat=True, chat_state=go).result[0], "Go prompt")
         with self.assertRaisesRegex(RuntimeError, "no prompt has been chosen"):
             chat.DirectorChat.execute(llm=None, wait_for_chat=False, chat_state="")
-        self.assertEqual(len(out.result), 19)
-        self.assertEqual(out.result[6:], tuple([None] * 9) + (False,) + (None,) * 3)  # no pictures or audio, not a continuation
+        self.assertEqual(len(out.result), 23)
+        self.assertEqual(out.result[6:], tuple([None] * 9) + (False,) + (None,) * 7)  # no pictures, audio or video
         cont = json.dumps({"chosen": "Next", "go": True, "cont": True})
         self.assertIs(chat.DirectorChat.execute(llm=None, wait_for_chat=True, chat_state=cont).result[15], True)
         self.assertEqual(out.result[3], 1)
@@ -993,9 +994,9 @@ class PromptChatTests(unittest.TestCase):
                 out = chat.DirectorChat._out("P", "test", 0, [], refs=[], audios=items[:1]).result
             finally:
                 chat.reference_path = original
-            self.assertEqual(len(out), 19)
-            self.assertEqual(out[-3]["waveform"].shape[-1], 8000)
-            self.assertIsNone(out[-2])
+            self.assertEqual(len(out), 23)
+            self.assertEqual(out[16]["waveform"].shape[-1], 8000)
+            self.assertIsNone(out[17])
             self.assertIn("1 audio(s)", out[1])
 
     def test_the_llm_is_told_about_the_audio_samples(self):
@@ -1005,6 +1006,71 @@ class PromptChatTests(unittest.TestCase):
         system = llm.payloads[0]["messages"][0]["content"]
         self.assertIn("AUDIO REFERENCES", system)
         self.assertIn("<Audio 1> — voz de Ana", system)
+
+
+    def _video(self, path, seconds=4, size="640x360", audio=True):
+        import subprocess
+        args = ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc=size={size}:rate=30:duration={seconds}"]
+        if audio:
+            args += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}"]
+        subprocess.run(args + ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-shortest", str(path)], check=True)
+
+    def test_reference_videos(self):
+        with tempfile.TemporaryDirectory() as root:
+            self._video(os.path.join(root, "baile.mp4"), 4)
+            self._video(os.path.join(root, "mudo.mp4"), 3, "1920x1080", audio=False)
+            items = chat.clean_videos([{"name": "baile.mp4", "label": "baile", "start": 1, "length": 2},
+                                       {"name": "mudo.mp4"}, {"name": "x.wav"}, {"name": "otro.mp4"}])
+            self.assertEqual(len(items), 2)  # the audio file is dropped; 2 at most
+            self.assertTrue(items[0]["sound"])
+            info = chat.video_info(os.path.join(root, "baile.mp4"))
+            self.assertEqual((info["width"], info["height"], info["audio"]), (640, 360, True))
+            self.assertAlmostEqual(info["seconds"], 4.0, delta=0.1)
+            self.assertEqual(chat.video_canvas(1920, 1080), (1344, 768))  # as MiniMax H3 sizes it
+            self.assertEqual(chat.video_canvas(640, 360), (640, 352))  # never larger than the file
+            self.assertEqual(chat.video_canvas(1080, 1920), (768, 1344))
+            self.assertEqual(chat.video_sound_tags(items, root), [1, None])
+            frames, sound = chat.load_video_ref(items[0], root)
+            self.assertEqual(tuple(frames.shape), (48, 352, 640, 3))  # 2 s at 24 fps
+            self.assertEqual(sound["sample_rate"], 48000)
+            self.assertAlmostEqual(sound["waveform"].shape[-1] / 48000, 2.0, delta=0.05)
+            frames, sound = chat.load_video_ref(items[1], root)
+            self.assertEqual(tuple(frames.shape[1:]), (768, 1344, 3))
+            self.assertIsNone(sound)  # no sound in the file
+            frames, sound = chat.load_video_ref(dict(items[0], sound=False), root)
+            self.assertIsNone(sound)  # 🔊 off
+            content = chat.video_content(items, root)
+            self.assertEqual(sum(1 for part in content if part.get("type") == "image_url"), 12)
+            self.assertIn("<Video 1> (baile): 6 frames of its 2.0 s, its sound is <Audio 1>", content[0]["text"])
+            note = chat.video_note(items, root)
+            self.assertIn("<Video 2>: 3.0 s; no sound", note)
+            sample = chat.video_to_sample(items[0], root)
+            self.assertEqual(sample["name"], "baile_audio_1-3s.wav")
+            self.assertAlmostEqual(sample["seconds"], 2.0, delta=0.05)
+            listed = chat.browse_input("", root=root, kind="video")["images"]
+            self.assertEqual(sorted(i["name"] for i in listed), ["baile.mp4", "mudo.mp4"])
+            self.assertEqual({i["name"]: i["audio"] for i in listed}, {"baile.mp4": True, "mudo.mp4": False})
+            original = chat.reference_path
+            chat.reference_path = lambda ref, r=None: original(ref, root)
+            try:
+                out = chat.DirectorChat._out("P", "test", 0, [], refs=[], videos=items).result
+                llm = FakeLLM([json.dumps({"reply": "ok", "prompts": []})])
+                chat.answer(llm, "S", [{"role": "user", "text": "hola"}], [], 1000, videos=items,
+                            videos_content=chat.video_content(items),
+                            audios=[{"name": "ana.wav", "subfolder": "", "label": "voz", "start": 0, "length": 0}])
+            finally:
+                chat.reference_path = original
+            self.assertEqual(tuple(out[19].shape), (48, 352, 640, 3))
+            self.assertEqual(out[19 + 1].shape[1:], (768, 1344, 3))
+            self.assertIsNotNone(out[21])
+            self.assertIsNone(out[22])
+            self.assertIn("2 video(s)", out[1])
+            system = llm.payloads[0]["messages"][0]["content"]
+            self.assertIn("REFERENCE VIDEOS", system)
+            self.assertIn("<Audio 2> — voz", system)  # the samples come after the video's sound
+            self.assertIn("you can see exactly 0", system.replace("cannot see any", "can see exactly 0"))
+            user = llm.payloads[0]["messages"][1]["content"]
+            self.assertEqual(sum(1 for part in user if part.get("type") == "image_url"), 12)
 
 
 if __name__ == "__main__":

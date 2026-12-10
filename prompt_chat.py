@@ -1120,12 +1120,13 @@ def audio_span(ref, total=None):
     return start, end
 
 
-def audio_note(audios, root=None):
-    """What the LLM is told about the audio samples: it cannot hear them, so their label, length and file."""
+def audio_note(audios, root=None, first=1):
+    """What the LLM is told about the audio samples: it cannot hear them, so their label, length and file. first:
+    the number of the first sample (after the sounds of the reference videos)."""
     if not audios:
         return ""
     lines = []
-    for number, ref in enumerate(audios, 1):
+    for number, ref in enumerate(audios, first):
         total = audio_seconds(reference_path(ref, root))
         start, end = audio_span(ref, total)
         length = f"{end - start:.1f} s" if end is not None else "length unknown"
@@ -1133,7 +1134,7 @@ def audio_note(audios, root=None):
         what = f" — {ref['label']}" if ref.get("label") else " — no label: ask the user what it is before using it"
         lines.append(f"<Audio {number}>{what}: {length}{part}, file {ref['name']}")
     return ("\n\nAUDIO REFERENCES: the video model also gets these audio samples, in this order, as "
-            + ", ".join(f"<Audio {n}>" for n in range(1, len(audios) + 1))
+            + ", ".join(f"<Audio {n}>" for n in range(first, first + len(audios)))
             + ". You cannot hear them: what each one is comes from the user's label.\n" + "\n".join(lines)
             + "\nUse a tag only where that sound belongs: a voice sample is the timbre of a speaker (\"<Audio 1> is "
               "the voice-timbre reference for <Subject 1> (S1)\") and that speaker's lines are spoken with it; a "
@@ -1175,6 +1176,229 @@ def load_audio_ref(ref, root=None):
     return {"waveform": waveform[..., first:last].float().unsqueeze(0).contiguous(), "sample_rate": rate}
 
 
+MAX_VIDEOS = 2  # reference videos of the chat (MiniMax H3 Reference to Video takes 3; each one is heavy)
+VIDEO_EXT = (".mp4", ".webm", ".mov", ".mkv", ".avi", ".m4v")
+VIDEO_MAX_SECONDS = 15.0  # the model's reference videos: 2-15 s
+VIDEO_FPS = 24
+VIDEO_SHORT_EDGE = 768  # as MiniMax H3 sizes reference videos: 768 short edge, 768x1344 area at most, /32, never up
+VIDEO_MAX_AREA = 768 * 1344
+VIDEO_LLM_FRAMES = 6  # frames of each reference video the LLM sees
+_video_info_cache = {}
+_video_frames_cache = {}
+
+
+def clean_videos(items, limit=MAX_VIDEOS):
+    """The node's reference videos: files in ComfyUI/input, in order, each with a label, the part to use (start
+    and length in seconds; length 0 = to the end) and whether its sound goes with it."""
+    out = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        name = os.path.basename(str(item.get("name") or ""))
+        sub = str(item.get("subfolder") or "").replace("\\", "/").strip("/")
+        if not name or os.path.splitext(name)[1].lower() not in VIDEO_EXT or ".." in sub.split("/"):
+            continue
+        label = re.sub(r"\s+", " ", str(item.get("label") or "")).strip()[:60]
+        out.append({"name": name, "subfolder": sub, "label": label, "start": _seconds(item.get("start")),
+                    "length": _seconds(item.get("length")), "sound": item.get("sound") is not False})
+    return out[:limit]
+
+
+def videos_from(text):
+    try:
+        return clean_videos(json.loads(text) if str(text or "").strip() else [])
+    except (TypeError, ValueError):
+        return []
+
+
+def video_info(path):
+    """{"seconds", "width", "height", "audio"} of a video file (None when it cannot be read). Cached by version."""
+    try:
+        stamp = os.path.getmtime(path)
+    except OSError:
+        return None
+    cached = _video_info_cache.get(path)
+    if cached and cached[0] == stamp:
+        return cached[1]
+    info = None
+    try:
+        import av
+        with av.open(path) as container:
+            stream = container.streams.video[0]
+            seconds = None
+            if stream.duration and stream.time_base:
+                seconds = float(stream.duration * stream.time_base)
+            elif container.duration:
+                seconds = container.duration / 1_000_000
+            info = {"seconds": round(seconds, 2) if seconds else None, "width": stream.codec_context.width,
+                    "height": stream.codec_context.height, "audio": bool(container.streams.audio)}
+    except Exception:  # noqa: BLE001
+        info = None
+    _video_info_cache[path] = (stamp, info)
+    return info
+
+
+def video_span(ref, total=None):
+    """The (start, end) seconds of the part used: at most VIDEO_MAX_SECONDS."""
+    start = ref.get("start") or 0.0
+    if total is not None:
+        start = min(start, max(0.0, total - 0.2))
+    end = start + ref["length"] if ref.get("length") else (total if total is not None else start + VIDEO_MAX_SECONDS)
+    if total is not None:
+        end = min(end, total)
+    return start, min(end, start + VIDEO_MAX_SECONDS)
+
+
+def video_canvas(width, height):
+    """The size MiniMax H3 gives a reference video (768 short edge, area cap, /32), never larger than the file."""
+    ratio = width / height
+    w, h = (VIDEO_SHORT_EDGE * ratio, VIDEO_SHORT_EDGE) if ratio >= 1 else (VIDEO_SHORT_EDGE, VIDEO_SHORT_EDGE / ratio)
+    if w * h > VIDEO_MAX_AREA:
+        scale = (VIDEO_MAX_AREA / (w * h)) ** 0.5
+        w, h = w * scale, h * scale
+    if width * height < w * h:
+        w, h = width, height
+    return max(32, int(round(w / 32)) * 32), max(32, int(round(h / 32)) * 32)
+
+
+def video_sound_tags(videos, root=None):
+    """For each video, the <Audio N> number its sound gets (None without sound): MiniMax H3 numbers the videos'
+    soundtracks first, in order, then the standalone audio samples."""
+    tags, number = [], 0
+    for ref in videos or []:
+        info = video_info(reference_path(ref, root)) or {}
+        if ref.get("sound", True) and info.get("audio"):
+            number += 1
+            tags.append(number)
+        else:
+            tags.append(None)
+    return tags
+
+
+def _run_ffmpeg(args, binary=False):
+    import subprocess
+    ffmpeg = _ffmpeg()
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found")
+    result = subprocess.run([ffmpeg, "-y", "-loglevel", "error"] + args, capture_output=True, text=not binary)
+    if result.returncode:
+        error = result.stderr.decode("utf-8", "replace") if binary else result.stderr
+        raise RuntimeError((error or "ffmpeg failed").strip()[-300:])
+    return result.stdout
+
+
+def video_frame_urls(ref, root=None, count=VIDEO_LLM_FRAMES):
+    """count frames spread over the part used, as (seconds into the part, JPEG data URL). Cached."""
+    import base64
+    path = reference_path(ref, root)
+    info = video_info(path)
+    if not info:
+        return []
+    start, end = video_span(ref, info["seconds"])
+    key = (path, os.path.getmtime(path), start, end, count)
+    if key in _video_frames_cache:
+        return _video_frames_cache[key]
+    span = max(0.0, end - start)
+    times = [span * n / max(1, count - 1) for n in range(count)] if span > 0.3 else [0.0]
+    times[-1] = max(0.0, times[-1] - 0.05)
+    frames = []
+    for at in times:
+        data = _run_ffmpeg(["-ss", f"{start + at:.3f}", "-i", path, "-frames:v", "1",
+                            "-vf", "scale='if(gt(iw,ih),-2,640)':'if(gt(iw,ih),640,-2)'", "-q:v", "4",
+                            "-f", "image2pipe", "-vcodec", "mjpeg", "-"], binary=True)
+        if data:
+            frames.append((round(at, 1), "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")))
+    _video_frames_cache[key] = frames
+    return frames
+
+
+def video_content(videos, root=None):
+    """The reference videos as the LLM sees them: frames of each <Video N>, with their time."""
+    content = []
+    tags = video_sound_tags(videos, root)
+    for number, ref in enumerate(videos or [], 1):
+        info = video_info(reference_path(ref, root)) or {}
+        start, end = video_span(ref, info.get("seconds"))
+        label = f"<Video {number}>" + (f" ({ref['label']})" if ref.get("label") else "")
+        try:
+            frames = video_frame_urls(ref, root)
+        except Exception:  # noqa: BLE001
+            frames = []
+        if not frames:
+            content.append({"type": "text", "text": f"[{label}: the file {ref['name']} cannot be read]"})
+            continue
+        sound = f", its sound is <Audio {tags[number - 1]}>" if tags[number - 1] else ", no sound"
+        content.append({"type": "text", "text": f"{label}: {len(frames)} frames of its {end - start:.1f} s{sound}:"})
+        for at, url in frames:
+            content += [{"type": "text", "text": f"{label} at {at:g} s:"}, {"type": "image_url", "image_url": {"url": url}}]
+    return content
+
+
+def video_note(videos, root=None):
+    if not videos:
+        return ""
+    tags = video_sound_tags(videos, root)
+    lines = []
+    for number, ref in enumerate(videos, 1):
+        info = video_info(reference_path(ref, root)) or {}
+        start, end = video_span(ref, info.get("seconds"))
+        what = f" — {ref['label']}" if ref.get("label") else ""
+        sound = f"; its sound goes with it as <Audio {tags[number - 1]}>" if tags[number - 1] else "; no sound"
+        lines.append(f"<Video {number}>{what}: {end - start:.1f} s{sound}")
+    return ("\n\nREFERENCE VIDEOS: the video model also gets these videos, in this order, as "
+            + ", ".join(f"<Video {n}>" for n in range(1, len(videos) + 1))
+            + ". You see some frames of each, with their time, to get an idea of them (motion happens between "
+              "them).\n" + "\n".join(lines)
+            + "\nUse <Video N> for what is copied or referenced from that video (motion, choreography, camera move, "
+              "setting, style). A video's sound is its own <Audio N>, numbered before the audio samples.")
+
+
+def load_video_ref(ref, root=None):
+    """The part used as (IMAGE frames at 24 fps, sized like MiniMax H3 does; AUDIO of the same part or None)."""
+    import numpy as np
+    import torch
+    path = reference_path(ref, root)
+    info = video_info(path) if path and os.path.isfile(path) else None
+    if not info:
+        return None, None
+    start, end = video_span(ref, info["seconds"])
+    width, height = video_canvas(info["width"], info["height"])
+    span = ["-ss", f"{start:.3f}", "-t", f"{max(0.2, end - start):.3f}", "-i", path]
+    raw = _run_ffmpeg(span + ["-an", "-vf", f"fps={VIDEO_FPS},scale={width}:{height}:flags=lanczos",
+                              "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], binary=True)
+    frames = np.frombuffer(raw, dtype=np.uint8)
+    count = frames.size // (width * height * 3)
+    if count < 1:
+        return None, None
+    images = torch.from_numpy(frames[:count * width * height * 3].reshape(count, height, width, 3).copy()).float() / 255.0
+    sound = None
+    if ref.get("sound", True) and info.get("audio"):
+        rate = 48000
+        pcm = _run_ffmpeg(span + ["-vn", "-ac", "2", "-ar", str(rate), "-f", "f32le", "-"], binary=True)
+        samples = np.frombuffer(pcm, dtype=np.float32)
+        if samples.size >= 2:
+            wave = torch.from_numpy(samples[: samples.size // 2 * 2].reshape(-1, 2).T.copy())
+            sound = {"waveform": wave.unsqueeze(0), "sample_rate": rate}
+    return images, sound
+
+
+def video_to_sample(ref, root=None):
+    """Save the sound of the part used as a WAV next to the video. Returns the audio item for a sample slot."""
+    root = os.path.abspath(root or _input_root())
+    path = reference_path(ref, root)
+    info = video_info(path) if path and os.path.isfile(path) else None
+    if not info or not info.get("audio"):
+        raise ValueError("this video has no sound")
+    start, end = video_span(ref, info["seconds"])
+    stem = os.path.splitext(ref["name"])[0]
+    name = f"{stem}_audio_{start:g}-{end:g}s.wav".replace(":", "")
+    target = os.path.join(os.path.dirname(path), name)
+    _run_ffmpeg(["-ss", f"{start:.3f}", "-t", f"{max(0.2, end - start):.3f}", "-i", path, "-vn", "-ac", "2",
+                 "-ar", "48000", "-c:a", "pcm_s16le", target])
+    return {"name": name, "subfolder": ref.get("subfolder") or "", "label": ref.get("label") or "",
+            "start": 0, "length": 0, "seconds": audio_seconds(target)}
+
+
 TRASH_FOLDER = "_papelera"  # pictures and folders deleted from the chat's browser; emptied when ComfyUI starts
 _HIDDEN_INPUT = {ATTACH_FOLDER, TRASH_FOLDER}
 
@@ -1203,7 +1427,8 @@ def browse_input(folder="", query="", root=None, limit=300, kind="picture"):
     first."""
     root = os.path.abspath(root or _input_root())
     audio = kind == "audio"
-    exts = AUDIO_EXT if audio else REF_EXT
+    video = kind == "video"
+    exts = AUDIO_EXT if audio else VIDEO_EXT if video else REF_EXT
     base = input_path(folder, root)
     if not os.path.isdir(base):
         raise FileNotFoundError("that folder is not there")
@@ -1245,6 +1470,10 @@ def browse_input(folder="", query="", root=None, limit=300, kind="picture"):
     if audio:
         for item in images[:limit]:
             item["seconds"] = audio_seconds(os.path.join(root, item["subfolder"], item["name"]))
+    if video:
+        for item in images[:limit]:
+            info = video_info(os.path.join(root, item["subfolder"], item["name"])) or {}
+            item["seconds"], item["audio"] = info.get("seconds"), info.get("audio")
     return {"folder": rel_base, "folders": folders, "images": images[:limit], "more": len(images) > limit}
 
 
@@ -1415,7 +1644,7 @@ def _picture_content(pictures):
 
 def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7, seconds=10.0, reasoning=False,
            auto_pictures=False, continuation=False, script=None, extras=None, auto=False, video=False,
-           audios=None):
+           audios=None, videos=None, videos_content=None):
     """One LLM turn over the whole conversation. Returns (reply, prompts). With script (the full chat) the LLM also
     numbers its prompts by script clip and may give a new script or breakdown: they go into extras."""
     from . import llm_providers as sd
@@ -1434,7 +1663,8 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
     else:
         length += (f"\n\nREFERENCE PICTURES: you cannot see any picture. If the user mentions one, {missing}. "
                    "Never invent a picture.")
-    length += audio_note(audios)
+    length += video_note(videos)
+    length += audio_note(audios, first=1 + sum(1 for tag in video_sound_tags(videos) if tag))
     length += ATTACHMENT_RULE
     chat = [{"role": "system", "content": str(system or "").strip()
              + length + (CONTINUE_RULE if continuation else "")
@@ -1458,7 +1688,7 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
             said = f"[{message['note']}]\n\n{message['text']}" if message.get("note") else message["text"]
             if index == last_user and message.get("mode") in MODE_NOTES:  # the button pressed, for this turn
                 said = f"[{MODE_NOTES[message['mode']]}]\n\n{said}"
-            parts = list(pictures_content) if first_user and pictures_content else []
+            parts = (list(pictures_content or []) + list(videos_content or [])) if first_user else []
             images = message.get("images") or []
             frames = message.get("frames")
             first_frame = len(images) - frame_images(frames)
@@ -1483,7 +1713,7 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
                 said = FRAMES_RULE.format(clip=frames["clip"] or "the newest clip of the Clip Bin") + "\n\n" + said
                 clip_url = video_url(frames["video"]) if video and frames.get("video") else None
                 if clip_url:
-                    parts += [{"type": "text", "text": "<Video>: the last clip itself, with its sound:"},
+                    parts += [{"type": "text", "text": "<Last clip video>: the last clip itself, with its sound:"},
                               {"type": "video_url", "video_url": {"url": clip_url}}]
                     said = VIDEO_RULE + "\n\n" + said
                     if extras is not None:
@@ -1611,6 +1841,7 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
             session["seen"] = keys
             content = reference_content(refs)
             session["pictures"] = len(refs)
+        videos_content = video_content(settings.get("videos")) if settings.get("videos") else None
         try:
             extras = {}
             video = bool(settings.get("video")) and takes_video(llm) and not session.get("video_off")
@@ -1619,7 +1850,7 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
                 seconds=settings.get("seconds"), reasoning=settings.get("reasoning", False),
                 auto_pictures=settings.get("auto_pictures", False), continuation=settings.get("continuation", False),
                 script=settings.get("script"), extras=extras, auto=auto, video=with_video,
-                audios=settings.get("audios"))
+                audios=settings.get("audios"), videos=settings.get("videos"), videos_content=videos_content)
             video_note = ""
             try:
                 said, prompts = ask(video)
@@ -1814,6 +2045,8 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
                 session["pictures"] = len(settings["references"])
             if "audios" in settings and changes.get("audios") is not None:
                 settings["audios"] = clean_audios(changes["audios"])
+            if "videos" in settings and changes.get("videos") is not None:
+                settings["videos"] = clean_videos(changes["videos"])
             if "script" in settings and isinstance(changes.get("script"), dict):
                 settings["script"] = clean_script(changes["script"])
             if action == "send":
@@ -1944,7 +2177,18 @@ class DirectorChat(io.ComfyNode):
                                                               "the newest clip of the Clip Bin.")] \
             if cls.SKILLS else []
         audio_in = [io.String.Input("audio_refs", multiline=True, dynamic_prompts=False, default="", advanced=True,
-                                    tooltip="The node's audio samples (managed by the chat).")] if cls.SKILLS else []
+                                    tooltip="The node's audio samples (managed by the chat)."),
+                    io.String.Input("video_refs", multiline=True, dynamic_prompts=False, default="", advanced=True,
+                                    tooltip="The node's reference videos (managed by the chat).")] if cls.SKILLS else []
+        videos_out = ([io.Image.Output(f"video_{n}", tooltip=f"Reference video {n} of the node: the part chosen, at "
+                                                              "24 fps, sized as MiniMax H3 does (768 short edge). "
+                                                              f"Connect it to ref_video_{n} of MiniMax H3 Reference "
+                                                              f"to Video (<Video {n}>). Nothing when the slot is "
+                                                              "empty.") for n in range(1, MAX_VIDEOS + 1)]
+                      + [io.Audio.Output(f"video_audio_{n}", tooltip=f"The sound of video {n} (same part), when "
+                                                                      "its 🔊 is on: connect it to "
+                                                                      f"ref_video_audio_{n}.")
+                         for n in range(1, MAX_VIDEOS + 1)]) if cls.SKILLS else []
         audios_out = [io.Audio.Output(f"audio_{n}", tooltip=f"Audio sample {n} of the node, cut to its start and "
                                                             "length: connect it to ref_audio_"
                                                             f"{n} of MiniMax H3 Reference to Video (<Audio {n}>). "
@@ -2002,7 +2246,7 @@ class DirectorChat(io.ComfyNode):
             outputs=[io.String.Output("edit_prompt"), io.String.Output("validation"), io.String.Output("usage_stats"),
                      io.Int.Output("continuous_scene_count"), io.String.Output("debug_request"),
                      io.String.Output("raw_response", tooltip="The whole conversation as text.")] + pictures_out
-                    + continue_out + audios_out,
+                    + continue_out + audios_out + videos_out,
             hidden=[io.Hidden.unique_id],
             is_output_node=True,
         )
@@ -2022,21 +2266,22 @@ class DirectorChat(io.ComfyNode):
     def execute(cls, llm=None, reference_images=None, seconds_per_scene=None, system_prompt=DEFAULT_SYSTEM_PROMPT,
                 wait_for_chat=True, reasoning=False, max_tokens=2000, chat_state="", skill=SKILL_NONE, references="",
                 script="", system_preset=SYSTEM_USER, director_craft=True, adult_detail=False, send_video=False,
-                audio_refs="", unique_id=None, **_ignored):
+                audio_refs="", video_refs="", unique_id=None, **_ignored):
         state = _state(chat_state)
         refs = references_from(references) if cls.SKILLS else None
         audios = audios_from(audio_refs) if cls.SKILLS else None
+        videos = videos_from(video_refs) if cls.SKILLS else None
         if unique_id is None:
             unique_id = getattr(getattr(cls, "hidden", None), "unique_id", None)
         if state["go"] and state["chosen"]:
             return cls._out(state["chosen"], "Use pressed on a saved prompt, no waiting", 0, state["messages"],
-                            refs=refs, continued=state["cont"], audios=audios)
+                            refs=refs, continued=state["cont"], audios=audios, videos=videos)
         if not wait_for_chat:
             if not state["chosen"]:
                 raise RuntimeError("Director Chat: no prompt has been chosen yet. Turn on wait_for_chat, talk with "
                                    "the LLM and press Use on a prompt.")
             return cls._out(state["chosen"], "wait_for_chat off: last chosen prompt passed on", 0, state["messages"],
-                            refs=refs, continued=state["cont"], audios=audios)
+                            refs=refs, continued=state["cont"], audios=audios, videos=videos)
         if llm is None:
             raise RuntimeError("Director Chat: connect an LLM model.")
         settings = {"system": resolve_system(system_preset, system_prompt, director_craft, adult_detail),
@@ -2046,6 +2291,7 @@ class DirectorChat(io.ComfyNode):
         if cls.SKILLS:
             settings["references"] = refs  # the node's own pictures, updated live by the chat
             settings["audios"] = audios  # and its audio samples
+            settings["videos"] = videos  # and its reference videos
             if SCRIPT_TAB:
                 settings["script"] = script_from(script)
             content = []
@@ -2060,10 +2306,12 @@ class DirectorChat(io.ComfyNode):
         return cls._out(prompt, "continued in the chat" if settings.get("continue") else "chosen in the chat", calls,
                         messages, refs=settings.get("references") if cls.SKILLS else None,
                         continued=settings.get("continue", False), audios=settings.get("audios"),
+                        videos=settings.get("videos"),
                         pictures=None if cls.SKILLS else sum(1 for p in content if p.get("type") == "image_url"))
 
     @classmethod
-    def _out(cls, prompt, how, calls, messages, refs=None, pictures=None, continued=False, audios=None):
+    def _out(cls, prompt, how, calls, messages, refs=None, pictures=None, continued=False, audios=None,
+             videos=None):
         _remember_choice(prompt, continued)
         if refs is not None:
             pictures = len(refs)
@@ -2085,9 +2333,20 @@ class DirectorChat(io.ComfyNode):
                 except Exception:  # noqa: BLE001 - an unreadable file leaves its slot empty
                     sounds.append(None)
             values += sounds + [None] * (MAX_AUDIOS - len(sounds))
+            clips, tracks = [], []
+            for ref in (videos or [])[:MAX_VIDEOS]:
+                try:
+                    frames, sound = load_video_ref(ref)
+                except Exception:  # noqa: BLE001 - an unreadable file leaves its slot empty
+                    frames, sound = None, None
+                clips.append(frames)
+                tracks.append(sound)
+            values += (clips + [None] * (MAX_VIDEOS - len(clips))) + (tracks + [None] * (MAX_VIDEOS - len(tracks)))
+            if videos:
+                validation += f" · {len(videos)} video(s)"
             if audios:
                 validation += f" · {len(audios)} audio(s)"
-                values[1] = validation
+            values[1] = validation
         return io.NodeOutput(*values)
 
 
@@ -2130,6 +2389,8 @@ def _register_routes():
             settings["references"] = data["references"]
         if isinstance(data.get("audio_refs"), list):
             settings["audios"] = data["audio_refs"]
+        if isinstance(data.get("video_refs"), list):
+            settings["videos"] = data["video_refs"]
         if data.get("continue") is not None:
             settings["continue"] = bool(data["continue"])
         if isinstance(data.get("script"), dict):
@@ -2201,6 +2462,32 @@ def _register_routes():
             return web.json_response(dict(data, ok=True))
         except Exception as error:  # noqa: BLE001
             return web.json_response({"ok": False, "error": str(error)})
+
+    @routes.get("/directorchat/video_info")
+    async def _video_info(request):
+        try:
+            path = input_path(request.query.get("path", ""))
+            if os.path.splitext(path)[1].lower() not in VIDEO_EXT or not os.path.isfile(path):
+                raise FileNotFoundError("not a video file in input")
+            info = video_info(path)
+            if not info:
+                raise ValueError("the video cannot be read")
+            return web.json_response(dict(info, ok=True))
+        except Exception as error:  # noqa: BLE001
+            return web.json_response({"ok": False, "error": str(error)})
+
+    @routes.post("/directorchat/video_to_sample")
+    async def _video_to_sample(request):
+        try:
+            data = await request.json()
+            refs = clean_videos([data.get("video")])
+            if not refs:
+                raise ValueError("not a video of ComfyUI/input")
+            import asyncio
+            item = await asyncio.get_running_loop().run_in_executor(None, video_to_sample, refs[0])
+            return web.json_response({"ok": True, "audio": item})
+        except Exception as error:  # noqa: BLE001
+            return web.json_response({"ok": False, "error": f"{type(error).__name__}: {error}"})
 
     @routes.get("/directorchat/audio_info")
     async def _audio_info(request):

@@ -111,6 +111,28 @@ const STYLE = `
 .h3chat-play:hover{background:#2f6b3f}
 .h3chat-cut input[type=number]{width:64px;padding:3px;border-radius:6px;font:inherit;color:inherit;
   background:var(--comfy-input-bg,#222);border:1px solid var(--border-color,#444)}
+.h3chat-videos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.h3chat-video{position:relative;display:flex;align-items:center;gap:5px;min-width:0;height:44px;padding:2px 4px 2px 2px;
+  border-radius:5px;cursor:pointer;font-size:10px;background:var(--comfy-input-bg,#222);border:1px dashed var(--border-color,#555);opacity:.5}
+.h3chat-video.full{border:1px solid #d8a35a;opacity:1}
+.h3chat-video.next{opacity:.9;border-color:#7fa8d8;justify-content:center}
+.h3chat-video.over{outline:2px solid #e6c25a}
+.h3chat-video video{width:64px;height:38px;object-fit:cover;border-radius:4px;background:#000;flex:none;pointer-events:none}
+.h3chat-video .info{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.h3chat-video .line{display:flex;gap:4px;align-items:center;min-width:0}
+.h3chat-video .name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h3chat-video .num{font-weight:bold;color:#f0c890}
+.h3chat-video .span{opacity:.75;white-space:nowrap}
+.h3chat-video .btn{padding:0 3px;border-radius:4px;background:rgba(0,0,0,.45);white-space:nowrap}
+.h3chat-video .btn:hover{background:rgba(255,255,255,.18)}
+.h3chat-video .btn.off{opacity:.45;text-decoration:line-through}
+.h3chat-video .x{background:rgba(120,30,30,.9)}
+.h3chat-video .hover{display:none}
+.h3chat-video:hover .hover{display:inline}
+.h3chat-clip{position:relative;aspect-ratio:3/4;background:#000}
+.h3chat-clip video{width:100%;height:100%;object-fit:cover;display:block}
+.h3chat-clip small{position:absolute;left:2px;bottom:2px;font-size:10px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.75)}
+.h3chat-viewer-stage video{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%}
 .h3chat-picker{position:absolute;inset:28px 0 0 0;z-index:5;display:flex;flex-direction:column;gap:6px;padding:8px;
   border-radius:6px;background:var(--comfy-menu-bg,#2a2a2a);border:1px solid var(--border-color,#555)}
 .h3chat-picker-grid{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));
@@ -353,12 +375,13 @@ async function post(node, action, text = "", images = undefined, extra = {}) {
     const adultDetail = widget(node, "adult_detail")?.value;
     const references = node.h3chat.full ? readRefs(node) : undefined;
     const audioRefs = node.h3chat.full && widget(node, "audio_refs") ? readAudios(node) : undefined;
+    const videoRefs = node.h3chat.full && widget(node, "video_refs") ? readVideos(node) : undefined;
     const script = node.h3chat.full && widget(node, "script") ? readScript(node) : undefined;
     try {
         const r = await api.fetchApi("/directorchat/action", {
             method: "POST", headers: {"Content-Type": "application/json"},
             body: JSON.stringify({node: node.h3chat.execId, action, text, system, system_preset: systemPreset, director_craft: directorCraft, adult_detail: adultDetail, send_video: sendVideo, reasoning, images, references, script,
-                                  audio_refs: audioRefs, ...extra}),
+                                  audio_refs: audioRefs, video_refs: videoRefs, ...extra}),
         });
         const data = await r.json();
         if (!data.ok) setStatus(node, "idle", data.error || "the chat is not running");
@@ -473,6 +496,7 @@ function render(node) {
     if (ui.full) {
         syncTools(node);
         renderRefs(node);
+        renderVideos(node);
         renderAudios(node);
         renderScript(node);
     }
@@ -804,7 +828,7 @@ function openSaved(node, index) {
 // ---- Export / import: the whole chat as a .json file, to load it again in any workflow ----
 const EXPORT_FORMAT = "h3_prompt_chat";
 const EXPORT_SETTINGS = ["system_preset", "system_prompt", "references", "reasoning", "max_tokens", "director_craft",
-                         "adult_detail", "send_video", "audio_refs"];
+                         "adult_detail", "send_video", "audio_refs", "video_refs"];
 
 function exportChat(node) {
     const state = readState(node);
@@ -852,6 +876,7 @@ async function importChat(node, file) {
                    ui.keepChats ? readState(node).archive : []);
     if (ui.full) {
         renderRefs(node);
+        renderVideos(node);
         renderAudios(node);
         syncSystem(node, true);
     }
@@ -863,11 +888,321 @@ async function importChat(node, file) {
 const AUTO_MAX = 20;  // as in prompt_chat.py
 const SCRIPT_TAB = false;  // the Script tab (script, ▶ Clip, auto mode) is switched off for now
 const FULL_HIDDEN = ["system_prompt", "wait_for_chat", "max_tokens", "reasoning", "skill", "references", "script",
-                     "system_preset", "director_craft", "adult_detail", "send_video", "audio_refs"];
+                     "system_preset", "director_craft", "adult_detail", "send_video", "audio_refs", "video_refs"];
 const MAX_REFS = 9;
 const MAX_AUDIOS = 3;  // MiniMax H3 Reference to Video: ref_audio_1..3 (<Audio 1..3>)
 const AUDIO_EXT = /\.(wav|mp3|flac|ogg|m4a|opus|aac)$/i;
 const isAudioFile = f => f.type?.startsWith("audio/") || AUDIO_EXT.test(f.name || "");
+
+const MAX_VIDEOS = 2;  // reference videos of the chat (Ref2VA ref_video_1..2)
+const VIDEO_MAX = 15;  // seconds: MiniMax H3 reference videos are 2-15 s
+const VIDEO_EXT = /\.(mp4|webm|mov|mkv|avi|m4v)$/i;
+const isVideoFile = f => f.type?.startsWith("video/") || VIDEO_EXT.test(f.name || "");
+
+function readVideos(node) {
+    try {
+        const list = JSON.parse(widget(node, "video_refs")?.value || "[]");
+        return Array.isArray(list) ? list.filter(r => r && r.name).slice(0, MAX_VIDEOS) : [];
+    } catch {
+        return [];
+    }
+}
+
+function writeVideos(node, list) {
+    const w = widget(node, "video_refs");
+    if (!w) return;
+    w.value = JSON.stringify(list.slice(0, MAX_VIDEOS));
+    w.callback?.(w.value);
+    node.graph?.setDirtyCanvas?.(true, false);
+    renderVideos(node);
+    renderAudios(node);  // the samples' <Audio N> follow the videos' sounds
+}
+
+// MiniMax H3 numbers the videos' sounds first (<Audio 1>…), then the audio samples.
+function videoSoundTags(node) {
+    let n = 0;
+    return readVideos(node).map(v => (v.sound !== false && v.audio ? ++n : null));
+}
+
+function videoSpan(item) {
+    const total = item.seconds;
+    const start = item.start || 0;
+    let end = item.length ? start + item.length : (total ?? start + VIDEO_MAX);
+    if (total != null) end = Math.min(end, total);
+    return [start, Math.min(end, start + VIDEO_MAX)];
+}
+
+async function fillVideoInfo(node) {
+    const list = readVideos(node);
+    let changed = false;
+    for (const item of list) {
+        if (item.seconds != null) continue;
+        try {
+            const q = new URLSearchParams({path: `${item.subfolder ? item.subfolder + "/" : ""}${item.name}`});
+            const r = await (await api.fetchApi(`/directorchat/video_info?${q}`)).json();
+            if (r.ok) Object.assign(item, {seconds: r.seconds, audio: r.audio, width: r.width, height: r.height});
+            else item.seconds = 0;
+            changed = true;
+        } catch {}
+    }
+    if (changed) writeVideos(node, list);
+}
+
+// A video in large: plays only the part [start, end] in a loop. Esc or ✕ closes.
+function openVideoViewer(url, caption, start = 0, end = null) {
+    document.querySelector(".h3chat-viewer")?.remove();
+    stopSound();
+    const box = el("div", "h3chat-viewer");
+    const stage = el("div", "h3chat-viewer-stage");
+    const video = el("video");
+    video.controls = true;
+    video.autoplay = true;
+    video.src = url;
+    stage.appendChild(video);
+    const bar = el("div", "h3chat-viewer-bar");
+    const cap = el("span", "cap", caption + (end != null ? ` · ${clock(start)}–${clock(end)}` : ""));
+    const openBtn = el("button", "", say("Abrir en pestaña", "Open in tab"));
+    const closeBtn = el("button", "", "✕");
+    bar.append(cap, openBtn, closeBtn);
+    box.append(stage, bar);
+    document.body.appendChild(box);
+    video.addEventListener("loadedmetadata", () => { try { video.currentTime = start; } catch {} });
+    video.addEventListener("timeupdate", () => {
+        if (end != null && video.currentTime >= end) video.currentTime = start;
+        if (video.currentTime < start - 0.3) video.currentTime = start;
+    });
+    const close = () => {
+        document.removeEventListener("keydown", onKey, true);
+        video.pause();
+        box.remove();
+    };
+    const onKey = e => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+    };
+    document.addEventListener("keydown", onKey, true);
+    stage.addEventListener("click", e => { if (e.target === stage) close(); });
+    openBtn.onclick = () => window.open(url, "_blank");
+    closeBtn.onclick = close;
+}
+
+function renderVideos(node) {
+    const ui = node.h3chat;
+    if (!ui.videosEl) return;
+    if (!widget(node, "video_refs")) { ui.videosEl.style.display = "none"; return; }
+    const list = readVideos(node);
+    const tags = videoSoundTags(node);
+    ui.videosEl.replaceChildren();
+    for (let i = 0; i < MAX_VIDEOS; i++) {
+        const item = list[i];
+        const slot = el("div", "h3chat-video" + (item ? " full" : i === list.length ? " next" : ""));
+        if (item) {
+            const path = `${item.subfolder ? item.subfolder + "/" : ""}${item.name}`;
+            const [start, end] = videoSpan(item);
+            const thumb = el("video");
+            thumb.muted = true;
+            thumb.preload = "metadata";
+            thumb.src = `${inputUrl(item)}#t=${Math.max(0.1, start)}`;
+            const info = el("div", "info");
+            const top = el("div", "line");
+            const bottom = el("div", "line");
+            const view = el("span", "btn", "▶");
+            view.title = say("Ver la parte que se usa", "Watch the part that is used");
+            view.onclick = e => { e.stopPropagation(); openVideoViewer(inputUrl(item), `Video ${i + 1} · ${path}`, start, end); };
+            const sound = el("span", "btn" + (item.sound === false || !item.audio ? " off" : ""),
+                             tags[i] ? `🔊 <Audio ${tags[i]}>` : "🔊");
+            sound.title = !item.audio
+                ? say("Este video no tiene sonido.", "This video has no sound.")
+                : item.sound === false
+                    ? say("Su sonido no va con él. Clic para enviarlo (como <Audio N>, antes de los samples).",
+                          "Its sound does not go with it. Click to send it (as <Audio N>, before the samples).")
+                    : say("Su sonido va con él (video_audio). Clic para quitarlo.",
+                          "Its sound goes with it (video_audio). Click to leave it out.");
+            sound.onclick = e => {
+                e.stopPropagation();
+                if (!item.audio) return;
+                const current = readVideos(node);
+                current[i] = {...current[i], sound: current[i].sound === false};
+                writeVideos(node, current);
+            };
+            const ed = el("span", "btn hover", "✎");
+            ed.title = say("Etiqueta para el LLM: baile, movimiento de cámara, la escena…",
+                           "Label for the LLM: dance, camera move, the scene…");
+            ed.onclick = e => { e.stopPropagation(); editVideoLabel(node, i); };
+            const scissors = el("span", "btn hover", "✂");
+            scissors.title = say(`Elegir qué parte se usa (máx. ${VIDEO_MAX} s)`, `Choose the part that is used (${VIDEO_MAX} s at most)`);
+            scissors.onclick = e => { e.stopPropagation(); editVideoCut(node, i); };
+            const toSample = el("span", "btn hover", "→🔉");
+            toSample.title = say("Sacar su sonido (la parte elegida) a un slot de Audio, como un archivo .wav junto al video",
+                                 "Take its sound (the chosen part) to an Audio slot, as a .wav file next to the video");
+            toSample.onclick = e => { e.stopPropagation(); videoToSample(node, i); };
+            const x = el("span", "btn x hover", "✕");
+            x.title = say("Quitar este video", "Remove this video");
+            x.onclick = e => {
+                e.stopPropagation();
+                const current = readVideos(node);
+                current.splice(i, 1);
+                writeVideos(node, current);
+            };
+            top.append(el("span", "num", `🎬${i + 1}`), el("span", "name", item.label || item.name), ed, scissors, x);
+            bottom.append(view, el("span", "span", ((item.start || item.length) ? "✂ " : "") + clock(end - start)),
+                          sound, ...(item.audio ? [toSample] : []));
+            info.append(top, bottom);
+            slot.append(thumb, info);
+            slot.title = `Video ${i + 1} (<Video ${i + 1}>): ${path}` + (item.label ? ` — ${item.label}` : "") +
+                `\n${say("Usa", "Uses")} ${clock(start)}–${clock(end)}` +
+                (item.seconds ? ` ${say("de", "of")} ${clock(item.seconds)}` : "") + "\n" + say("Clic para cambiarlo.", "Click to change it.");
+            slot.onclick = () => openPicker(node, i, "video");
+        } else {
+            slot.textContent = i === list.length ? say("＋ Video", "＋ Video") : "";
+            slot.title = i === list.length ? say(`Añadir un video de referencia (movimiento, coreografía, cámara, escena) desde input, subirlo o soltarlo aquí. Se usan hasta ${VIDEO_MAX} s, a 24 fps y 768 de lado corto. Va a ref_video del Ref2VA.`,
+                                                 `Add a reference video (motion, choreography, camera, scene) from input, upload it or drop it here. Up to ${VIDEO_MAX} s are used, at 24 fps and 768 short edge. It goes to ref_video of Ref2VA.`) : "";
+            if (i === list.length) slot.onclick = () => openPicker(node, i, "video");
+        }
+        slot.addEventListener("dragover", e => {
+            if ([...(e.dataTransfer?.types || [])].includes("Files")) {
+                e.preventDefault();
+                e.stopPropagation();
+                slot.classList.add("over");
+            }
+        });
+        slot.addEventListener("dragleave", () => slot.classList.remove("over"));
+        slot.addEventListener("drop", async e => {
+            slot.classList.remove("over");
+            const files = [...(e.dataTransfer?.files || [])].filter(isVideoFile);
+            if (!files.length) return;
+            e.preventDefault();
+            e.stopPropagation();
+            try {
+                setVideo(node, Math.min(i, readVideos(node).length), await uploadInput(files[0]));
+            } catch (error) {
+                setStatus(node, ui.status, String(error.message || error));
+            }
+        });
+        ui.videosEl.appendChild(slot);
+    }
+    if (list.some(item => item.seconds == null)) fillVideoInfo(node);
+}
+
+function setVideo(node, at, item) {
+    const list = readVideos(node);
+    const old = list[at];
+    const entry = {name: item.name, subfolder: item.subfolder || "", label: old?.label || "", start: 0, length: 0,
+                   sound: true, seconds: item.seconds ?? null, audio: item.audio ?? null};
+    if (at < list.length) list[at] = entry; else list.push(entry);
+    writeVideos(node, list);
+}
+
+function editVideoLabel(node, at) {
+    const ui = node.h3chat;
+    const list = readVideos(node);
+    if (!list[at]) return;
+    ui.labelRow.replaceChildren();
+    const input = el("input", "h3chat-ref-label");
+    input.type = "text";
+    input.maxLength = 60;
+    input.value = list[at].label || "";
+    input.placeholder = say("qué es para el LLM: baile, movimiento de cámara, la escena, cómo camina…",
+                            "what it is for the LLM: dance, camera move, the scene, how she walks…");
+    input.style.flex = "1";
+    const ok = el("button", "", "OK");
+    const cancel = el("button", "quiet", "✕");
+    const close = () => { ui.labelRow.style.display = "none"; ui.labelRow.replaceChildren(); };
+    const save = () => {
+        const current = readVideos(node);
+        if (current[at]) current[at] = {...current[at], label: input.value.trim().slice(0, 60)};
+        writeVideos(node, current);
+        close();
+    };
+    ok.onclick = save;
+    cancel.onclick = close;
+    input.addEventListener("keydown", e => {
+        if (e.key === "Enter") { e.preventDefault(); save(); }
+        if (e.key === "Escape") close();
+    });
+    ui.labelRow.append(el("span", "", `Video ${at + 1}`), input, ok, cancel);
+    ui.labelRow.style.display = "";
+    input.focus();
+}
+
+function editVideoCut(node, at) {
+    const ui = node.h3chat;
+    const item = readVideos(node)[at];
+    if (!item) return;
+    ui.labelRow.replaceChildren();
+    const total = item.seconds;
+    const number = (value, title) => {
+        const input = el("input");
+        input.type = "number";
+        input.min = "0";
+        input.step = "0.1";
+        input.value = String(value || 0);
+        input.title = title;
+        return input;
+    };
+    const start = number(item.start, say("Segundo donde empieza", "Second where it starts"));
+    const length = number(item.length, say(`Cuántos segundos usar (0 = hasta el final, máx. ${VIDEO_MAX})`, `How many seconds to use (0 = to the end, ${VIDEO_MAX} at most)`));
+    length.max = String(VIDEO_MAX);
+    const read = () => ({s: Math.max(0, Number(start.value) || 0), l: Math.min(VIDEO_MAX, Math.max(0, Number(length.value) || 0))});
+    const watch = el("button", "", "▶");
+    watch.title = say("Ver esta parte", "Watch this part");
+    watch.onclick = () => {
+        const v = read();
+        const [s0, e0] = videoSpan({...item, start: v.s, length: v.l});
+        openVideoViewer(inputUrl(item), `Video ${at + 1} · ${item.name}`, s0, e0);
+    };
+    const ok = el("button", "", "OK");
+    const whole = el("button", "quiet", say("Todo", "Whole"));
+    whole.title = say(`Desde el inicio (hasta ${VIDEO_MAX} s)`, `From the start (up to ${VIDEO_MAX} s)`);
+    const cancel = el("button", "quiet", "✕");
+    const close = () => { ui.labelRow.style.display = "none"; ui.labelRow.replaceChildren(); };
+    const save = (s0, l0) => {
+        const current = readVideos(node);
+        if (current[at]) current[at] = {...current[at], start: Math.round(s0 * 100) / 100, length: Math.round(l0 * 100) / 100};
+        writeVideos(node, current);
+        close();
+    };
+    ok.onclick = () => { const v = read(); save(v.s, v.l); };
+    whole.onclick = () => save(0, 0);
+    cancel.onclick = close;
+    for (const input of [start, length]) input.addEventListener("keydown", e => {
+        if (e.key === "Enter") { e.preventDefault(); ok.click(); }
+        if (e.key === "Escape") close();
+    });
+    const row = el("span", "h3chat-cut h3chat-tools");
+    row.append(say("desde", "from"), start, say("s, usar", "s, use"), length,
+               say(`s (0 = hasta el final, máx. ${VIDEO_MAX}) · el video dura ${clock(total)}`,
+                   `s (0 = to the end, ${VIDEO_MAX} at most) · the video lasts ${clock(total)}`));
+    ui.labelRow.append(el("span", "", `✂ Video ${at + 1}`), row, watch, ok, whole, cancel);
+    ui.labelRow.style.display = "";
+    start.focus();
+}
+
+async function videoToSample(node, at) {
+    const ui = node.h3chat;
+    const item = readVideos(node)[at];
+    if (!item) return;
+    const audios = readAudios(node);
+    if (audios.length >= MAX_AUDIOS) {
+        setStatus(node, ui.status, say("Los 3 slots de Audio están llenos: quita uno primero.", "The 3 Audio slots are full: remove one first."));
+        return;
+    }
+    setStatus(node, ui.status, say("Sacando el sonido del video…", "Taking the video's sound…"));
+    try {
+        const r = await (await api.fetchApi("/directorchat/video_to_sample", {method: "POST",
+            headers: {"Content-Type": "application/json"}, body: JSON.stringify({video: item})})).json();
+        if (!r.ok) throw new Error(r.error || "error");
+        const list = readAudios(node);
+        list.push(r.audio);
+        const videos = readVideos(node);  // the sound is now a sample: it no longer goes with the video too
+        if (videos[at]) videos[at] = {...videos[at], sound: false};
+        writeVideos(node, videos);
+        writeAudios(node, list);
+        setStatus(node, ui.status, say(`Sonido del Video ${at + 1} → Audio ${list.length} (${r.audio.name}); el video ya no lleva su sonido (🔊 para volver a ponérselo).`,
+                                       `Sound of Video ${at + 1} → Audio ${list.length} (${r.audio.name}); the video no longer carries it (🔊 to put it back).`));
+    } catch (error) {
+        setStatus(node, ui.status, String(error.message || error));
+    }
+}
 
 function readAudios(node) {
     try {
@@ -957,6 +1292,7 @@ function renderAudios(node) {
     if (!ui.audiosEl) return;
     if (!widget(node, "audio_refs")) { ui.audiosEl.style.display = "none"; return; }
     const list = readAudios(node);
+    const offset = widget(node, "video_refs") ? videoSoundTags(node).filter(Boolean).length : 0;
     ui.audiosEl.replaceChildren();
     for (let i = 0; i < MAX_AUDIOS; i++) {
         const item = list[i];
@@ -986,10 +1322,10 @@ function renderAudios(node) {
                 current.splice(i, 1);
                 writeAudios(node, current);
             };
-            slot.append(el("span", "num", `🔊${i + 1}`), play,
+            slot.append(el("span", "num", `🔊${offset + i + 1}`), play,
                         el("span", "name", item.label || item.name),
                         el("span", "span", (cut ? "✂ " : "") + clock(used)), ed, scissors, x);
-            slot.title = `Audio ${i + 1} (<Audio ${i + 1}>): ${path}` + (item.label ? ` — ${item.label}` : "") +
+            slot.title = `Audio ${i + 1} (<Audio ${offset + i + 1}>${offset ? say(", después del sonido de los videos", ", after the videos' sound") : ""}): ${path}` + (item.label ? ` — ${item.label}` : "") +
                 (cut ? `\n${say("Usa", "Uses")} ${clock(item.start || 0)}–${item.length ? clock((item.start || 0) + item.length) : say("final", "end")}` : "") +
                 "\n" + say("Clic para cambiarlo.", "Click to change it.");
             slot.onclick = () => openPicker(node, i, "audio");
@@ -1300,6 +1636,18 @@ function dropRefsOf(node, path, folder) {
     return list.length - kept.length;
 }
 
+function dropVideosOf(node, path, folder) {
+    if (!widget(node, "video_refs")) return 0;
+    const list = readVideos(node);
+    const kept = list.filter(item => {
+        const sub = (item.subfolder || "").replace(/\\/g, "/");
+        if (folder) return !(sub === path || sub.startsWith(path + "/"));
+        return `${sub ? sub + "/" : ""}${item.name}` !== path;
+    });
+    if (kept.length !== list.length) writeVideos(node, kept);
+    return list.length - kept.length;
+}
+
 function dropAudiosOf(node, path, folder) {
     if (!widget(node, "audio_refs")) return 0;
     const list = readAudios(node);
@@ -1315,8 +1663,9 @@ function dropAudiosOf(node, path, folder) {
 async function openPicker(node, at, kind = "picture") {
     const ui = node.h3chat;
     const audio = kind === "audio";
-    const choose = item => (audio ? setAudio(node, at, item) : setRef(node, at, item));
-    const fits = f => (audio ? isAudioFile(f) : f.type.startsWith("image/"));
+    const video = kind === "video";
+    const choose = item => (audio ? setAudio(node, at, item) : video ? setVideo(node, at, item) : setRef(node, at, item));
+    const fits = f => (audio ? isAudioFile(f) : video ? isVideoFile(f) : f.type.startsWith("image/"));
     ui.picker?.remove();
     let folder = String(node.properties?.h3chat_folder || "");
     const box = el("div", "h3chat-picker");
@@ -1327,18 +1676,22 @@ async function openPicker(node, at, kind = "picture") {
     const makeFolder = el("button", "", say("＋ Carpeta", "＋ Folder"));
     makeFolder.title = say("Crear una carpeta aquí", "Create a folder here");
     const upload = el("button", "", say("Subir…", "Upload…"));
-    upload.title = audio
+    upload.title = video
+        ? say("Subir videos a esta carpeta (también puedes soltarlos aquí). Uno solo se pone en la casilla.",
+              "Upload videos to this folder (or drop them here). A single one goes into the slot.")
+        : audio
         ? say("Subir audios a esta carpeta (también puedes soltarlos aquí). Uno solo se pone en la casilla.",
               "Upload audio files to this folder (or drop them here). A single one goes into the slot.")
         : say("Subir imágenes a esta carpeta (también puedes soltarlas aquí). Una sola se pone en la casilla.",
               "Upload pictures to this folder (or drop them here). A single one goes into the slot.");
     const file = el("input");
     file.type = "file";
-    file.accept = audio ? "audio/*,.wav,.mp3,.flac,.ogg,.m4a,.opus,.aac" : "image/*";
+    file.accept = audio ? "audio/*,.wav,.mp3,.flac,.ogg,.m4a,.opus,.aac"
+        : video ? "video/*,.mp4,.webm,.mov,.mkv,.avi,.m4v" : "image/*";
     file.multiple = true;
     file.style.display = "none";
     const close = el("button", "quiet", "✕");
-    head.append(el("b", "", audio ? `🔊 Audio ${at + 1}` : `Picture ${at + 1}`), search, makeFolder, upload, file, close);
+    head.append(el("b", "", audio ? `🔊 Audio ${at + 1}` : video ? `🎬 Video ${at + 1}` : `Picture ${at + 1}`), search, makeFolder, upload, file, close);
     const crumbs = el("div", "h3chat-crumbs");
     const bar = el("div", "h3chat-tools");  // folder name or delete confirmation
     bar.style.display = "none";
@@ -1416,9 +1769,27 @@ async function openPicker(node, at, kind = "picture") {
             fig.appendChild(trashButton(path, false, 1));
             grid.appendChild(fig);
         });
-        const viewList = audio ? [] : (data.images || []).map(item => ({
+        if (video) (data.images || []).forEach(item => {
+            const path = `${item.subfolder ? item.subfolder + "/" : ""}${item.name}`;
+            const fig = el("figure");
+            const tile = el("div", "h3chat-clip");
+            const thumb = el("video");
+            thumb.muted = true;
+            thumb.preload = "metadata";
+            thumb.src = `${inputUrl(item)}#t=0.5`;
+            tile.append(thumb, el("small", "", clock(item.seconds) + (item.audio === false ? " 🔇" : "")));
+            fig.title = path + (item.audio === false ? say(" (sin sonido)", " (no sound)") : "");
+            fig.append(tile, el("figcaption", "", search.value.trim() ? path : item.name));
+            fig.onclick = () => { choose(item); done(); };
+            fig.appendChild(trashButton(path, false, 1));
+            fig.appendChild(zoomButton(() => openVideoViewer(inputUrl(item), path)));
+            fig.addEventListener("mouseenter", () => { thumb.play().catch(() => {}); });
+            fig.addEventListener("mouseleave", () => { thumb.pause(); });
+            grid.appendChild(fig);
+        });
+        const viewList = audio || video ? [] : (data.images || []).map(item => ({
             url: inputUrl(item), caption: `${item.subfolder ? item.subfolder + "/" : ""}${item.name}`}));
-        (audio ? [] : data.images || []).forEach((item, n) => {
+        (audio || video ? [] : data.images || []).forEach((item, n) => {
             const path = viewList[n].caption;
             const fig = el("figure");
             const img = el("img");
@@ -1434,7 +1805,8 @@ async function openPicker(node, at, kind = "picture") {
             grid.appendChild(fig);
         });
         if (!grid.children.length || (grid.children.length === 1 && folder && !search.value.trim())) {
-            grid.appendChild(el("div", "h3chat-empty", audio ? say("No hay audios aquí.", "No audio files here.")
+            grid.appendChild(el("div", "h3chat-empty", video ? say("No hay videos aquí.", "No videos here.")
+                                                              : audio ? say("No hay audios aquí.", "No audio files here.")
                                                               : say("No hay imágenes aquí.", "No pictures here.")));
         }
         if (data.more) grid.appendChild(el("div", "h3chat-empty", say("Hay más: usa la búsqueda.", "More here: use the search.")));
@@ -1459,7 +1831,8 @@ async function openPicker(node, at, kind = "picture") {
                     const r = await (await api.fetchApi("/directorchat/input_trash", {method: "POST",
                         headers: {"Content-Type": "application/json"}, body: JSON.stringify({path})})).json();
                     if (!r.ok) throw new Error(r.error || "error");
-                    const freed = dropRefsOf(node, path, isFolder) + dropAudiosOf(node, path, isFolder);
+                    const freed = dropRefsOf(node, path, isFolder) + dropAudiosOf(node, path, isFolder)
+                        + dropVideosOf(node, path, isFolder);
                     closeBar();
                     setStatus(node, ui.status, say(`movido a input/_papelera: ${path}`, `moved to input/_papelera: ${path}`)
                         + (freed ? say(` (quitado de ${freed} casilla(s))`, ` (taken out of ${freed} slot(s))`) : ""));
@@ -1962,11 +2335,12 @@ function buildFull(node, root, parts) {
     tools.style.display = "none";
 
     const refsEl = el("div", "h3chat-refs");
+    const videosEl = el("div", "h3chat-videos");
     const audiosEl = el("div", "h3chat-audios");
     const labelRow = el("div", "h3chat-tools");
     labelRow.style.display = "none";
     const chatPane = el("div", "h3chat-pane");
-    chatPane.append(parts.top, parts.purgePanel, tools, refsEl, audiosEl, labelRow, parts.statusEl, parts.log, parts.pendingEl, parts.row);
+    chatPane.append(parts.top, parts.purgePanel, tools, refsEl, videosEl, audiosEl, labelRow, parts.statusEl, parts.log, parts.pendingEl, parts.row);
 
     const systemPane = el("div", "h3chat-pane");
     systemPane.style.display = "none";
@@ -2063,7 +2437,7 @@ function buildFull(node, root, parts) {
     ui.showTab = show;
     systemEl.addEventListener("wheel", e => e.stopPropagation(), {passive: true});
     root.append(tabs, chatPane, scriptPane, systemPane, settingsPane);
-    Object.assign(ui, {reasoningEl, refsEl, audiosEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl, adultEl});
+    Object.assign(ui, {reasoningEl, refsEl, videosEl, audiosEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl, adultEl});
 }
 
 function build(node, keepChats) {

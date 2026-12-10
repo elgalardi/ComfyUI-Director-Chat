@@ -57,7 +57,18 @@ Three tabs:
   sees the slots as `<Picture N>` on every message and is told which picture
   is new. Outputs `picture_1…picture_9` give the same pictures resized for
   MiniMax H3 Reference to Video; empty slots give nothing.
-  Under them, three **audio samples** (🔊 1–3) for voices and sounds, picked
+  Under them, two **reference videos** (🎬 1–2) for motion, choreography,
+  camera or a scene, picked with the same browser (videos with their length,
+  hover to play, 🔍 to watch). ✎ labels one, ✂ chooses the part that is used
+  (up to 15 s, ▶ plays just that part), 🔊 says whether its sound goes with
+  it, →🔉 saves the sound of that part as a .wav next to the video and puts it
+  in an Audio slot (the video then stops carrying it). The LLM sees 6 frames
+  of each with their time. Outputs `video_1`, `video_2` (the part, 24 fps,
+  768 short edge as MiniMax H3 sizes it) and `video_audio_1`, `video_audio_2`
+  go to `ref_video` and `ref_video_audio` of Reference to Video. MiniMax H3
+  numbers the videos' sounds first: with a video's sound on, it is
+  `<Audio 1>` and the samples follow (the slots show their real number).
+  Then three **audio samples** (🔊 1–3) for voices and sounds, picked
   with the same browser (it then lists audio files with their length, ▶ to
   listen). ✎ labels one for the LLM (*Ana's voice*, *rain*), ✂ chooses the
   part that is used (start and length, ▶ to hear it), ✕ takes it out. The LLM
@@ -206,7 +217,8 @@ answers in plain text.
 
 The chosen prompt (`edit_prompt`), `validation`, `usage_stats`,
 `continuous_scene_count`, `debug_request`, `raw_response` (the conversation
-as text), `picture_1…picture_9`, `continue` and `audio_1…audio_3`.
+as text), `picture_1…picture_9`, `continue`, `audio_1…audio_3`, `video_1`,
+`video_2`, `video_audio_1` and `video_audio_2`.
 
 ## Install / update
 
