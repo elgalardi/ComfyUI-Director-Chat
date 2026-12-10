@@ -205,10 +205,12 @@ ComfyUI starts.
 
 The conversation is saved with the workflow. New chat keeps the current one
 under Previous chats (up to 20). 🗑 lists them so you tick the ones to delete.
+**✎** renames the open chat (empty = its first words); the name stays with it
+in Previous chats, in exports and imports, and names the exported file.
 
 **⤓ Export** saves the chat to a `.json` file: the conversation, the prompts
 actually sent on (Use, Continue and Auto) in order, the system prompt and the
-reference pictures (by their file name in ComfyUI/input). **⤒ Import** loads
+reference pictures, videos and audio (by their file name in ComfyUI/input). **⤒ Import** loads
 it again in any workflow; the chat that was open goes to Previous chats.
 
 With SimpleH3Chain's Clip Bin, each clip keeps the chat prompt that made it

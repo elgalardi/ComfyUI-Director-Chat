@@ -341,9 +341,10 @@ function readState(node) {
         return {messages: Array.isArray(data.messages) ? data.messages : [], chosen: data.chosen || "", go: !!data.go,
                 archive: Array.isArray(data.archive) ? data.archive : [], seen: Array.isArray(data.seen) ? data.seen : [],
                 cont: !!data.cont, used: data.used && typeof data.used === "object" ? data.used : null,
-                sequence: Array.isArray(data.sequence) ? data.sequence : []};
+                sequence: Array.isArray(data.sequence) ? data.sequence : [],
+                name: typeof data.name === "string" ? data.name : ""};
     } catch {
-        return {messages: [], chosen: "", go: false, archive: [], seen: [], cont: false, used: null, sequence: []};
+        return {messages: [], chosen: "", go: false, archive: [], seen: [], cont: false, used: null, sequence: [], name: ""};
     }
 }
 
@@ -352,7 +353,7 @@ function writeState(node, state) {
     if (!w) return;
     w.value = JSON.stringify({messages: state.messages || [], chosen: state.chosen || "", go: !!state.go,
                               archive: state.archive || [], seen: state.seen || [], cont: !!state.cont,
-                              used: state.used || null, sequence: state.sequence || []});
+                              used: state.used || null, sequence: state.sequence || [], name: state.name || ""});
     w.callback?.(w.value);
     node.graph?.setDirtyCanvas?.(true, false);
 }
@@ -437,15 +438,20 @@ function setStatus(node, status, note = "") {
 function render(node) {
     const ui = node.h3chat;
     const state = readState(node);
-    ui.saved.replaceChildren(el("option", "", state.archive.length ? `Previous chats (${state.archive.length})` : "No previous chats"));
+    const current = state.messages.length || state.name ? `▸ ${chatName(state)}` : say("▸ Chat nuevo", "▸ New chat");
+    ui.saved.replaceChildren(el("option", "", state.archive.length
+        ? `${current} · ${say("anteriores", "previous")} (${state.archive.length})` : current));
+    if (ui.rename) ui.rename.title = say(`Renombrar este chat (${chatName(state)})`, `Rename this chat (${chatName(state)})`);
     ui.saved.options[0].value = "";
     state.archive.forEach((chat, index) => {
-        const option = el("option", "", `${chat.title || "(empty)"} · ${(chat.messages || []).length} msg`);
+        const option = el("option", "", `${chatName(chat) || chat.title || "(empty)"} · ${(chat.messages || []).length} msg`);
         option.value = String(index);
         ui.saved.appendChild(option);
     });
     ui.saved.value = "";
     ui.saved.disabled = !state.archive.length;
+    ui.saved.title = say("El chat abierto; despliega para abrir uno anterior (el actual se guarda en la lista).",
+                         "The open chat; open the list to go to a previous one (the current one is kept in the list).");
     const atBottom = ui.log.scrollHeight - ui.log.scrollTop - ui.log.clientHeight < 40;
     ui.log.replaceChildren();
     if (!state.messages.length) {
@@ -786,6 +792,12 @@ async function usePrompt(node, text, cont = false, clip = 0) {
 
 const MAX_SAVED = 20;
 
+const CHAT_NAME_MAX = 60;
+
+function chatName(chat) {  // the name you gave the chat, or its first words
+    return (chat?.name || "").trim() || title(chat?.messages || []);
+}
+
 function title(messages) {
     const first = messages.find(m => m.role === "user")?.text || "(empty)";
     const short = first.replace(/\s+/g, " ").trim();
@@ -796,12 +808,12 @@ function title(messages) {
 async function swapChat(node, next, archive) {
     const state = readState(node);
     if (state.messages.length && node.h3chat.keepChats) {
-        archive.unshift({title: title(state.messages), messages: state.messages, chosen: state.chosen,
-                         sequence: state.sequence});
+        archive.unshift({title: chatName(state), name: state.name || "", messages: state.messages,
+                         chosen: state.chosen, sequence: state.sequence});
     }
     const waiting = node.h3chat.status === "waiting";
     writeState(node, {messages: next.messages, chosen: next.chosen || "", go: false, archive: archive.slice(0, MAX_SAVED),
-                      seen: state.seen, cont: false, used: null, sequence: next.sequence || []});
+                      seen: state.seen, cont: false, used: null, sequence: next.sequence || [], name: next.name || ""});
     render(node);
     if (waiting) await post(node, "replace", JSON.stringify({messages: next.messages, chosen: next.chosen || ""}));
 }
@@ -825,8 +837,8 @@ function openSaved(node, index) {
     if (node.h3chat.status === "thinking") return;
     const archive = readState(node).archive;
     const [saved] = archive.splice(index, 1);
-    if (saved) swapChat(node, {messages: saved.messages || [], chosen: saved.chosen || "", sequence: saved.sequence || []},
-                        archive);
+    if (saved) swapChat(node, {messages: saved.messages || [], chosen: saved.chosen || "", sequence: saved.sequence || [],
+                               name: saved.name || ""}, archive);
 }
 
 // ---- Export / import: the whole chat as a .json file, to load it again in any workflow ----
@@ -842,10 +854,14 @@ function exportChat(node) {
         const w = widget(node, name);
         if (w) settings[name] = w.value;
     }
-    const data = {format: EXPORT_FORMAT, version: 1, saved: new Date().toISOString(), title: title(state.messages),
-                  messages: state.messages, chosen: state.chosen, sequence: state.sequence, settings};
+    const data = {format: EXPORT_FORMAT, version: 1, saved: new Date().toISOString(), title: chatName(state),
+                  name: state.name || "", messages: state.messages, chosen: state.chosen, sequence: state.sequence, settings};
     const stamp = data.saved.slice(0, 16).replace(/[T:]/g, "-");
-    const name = `H3Chat_${stamp}_${title(state.messages).replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "_").slice(0, 40)}.json`;
+    const slug = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w\- ]+/g, "").trim()
+        .replace(/\s+/g, "_").slice(0, 60);
+    const name = (state.name || "").trim() && slug(state.name)
+        ? `${slug(state.name)}.json`
+        : `DirectorChat_${stamp}_${slug(title(state.messages)).slice(0, 40)}.json`;
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type: "application/json"}));
     link.download = name;
@@ -876,7 +892,8 @@ async function importChat(node, file) {
     }
     // the current chat goes to Previous chats (the full chat) and the imported one takes its place
     await swapChat(node, {messages: data.messages, chosen: data.chosen || "",
-                          sequence: Array.isArray(data.sequence) ? data.sequence : []},
+                          sequence: Array.isArray(data.sequence) ? data.sequence : [],
+                          name: typeof data.name === "string" ? data.name.slice(0, CHAT_NAME_MAX) : ""},
                    ui.keepChats ? readState(node).archive : []);
     if (ui.full) {
         renderRefs(node);
@@ -2502,7 +2519,7 @@ function build(node, keepChats) {
             const box = el("input");
             box.type = "checkbox";
             box.value = String(index);
-            row.append(box, el("span", "", `${chat.title || "(empty)"} · ${(chat.messages || []).length} msg`));
+            row.append(box, el("span", "", `${chatName(chat) || chat.title || "(empty)"} · ${(chat.messages || []).length} msg`));
             list.appendChild(row);
             return box;
         });
@@ -2551,12 +2568,44 @@ function build(node, keepChats) {
         if (file) importChat(node, file);
     };
     importButton.onclick = () => importFile.click();
+    const rename = el("button", "quiet", "✎");
+    rename.onclick = () => {
+        const state = readState(node);
+        const input = el("input", "h3chat-ref-label");
+        input.type = "text";
+        input.maxLength = CHAT_NAME_MAX;
+        input.value = state.name || "";
+        input.placeholder = say(`Nombre del chat (vacío = "${title(state.messages)}")`, `Chat name (empty = "${title(state.messages)}")`);
+        input.style.flex = "1";
+        const ok = el("button", "", "OK");
+        const cancel = el("button", "quiet", "✕");
+        const hidden = [...top.children];
+        const close = () => { input.remove(); ok.remove(); cancel.remove(); hidden.forEach(c => { c.style.display = c.dataset.was || ""; }); };
+        const save = () => {
+            const current = readState(node);
+            current.name = input.value.replace(/\s+/g, " ").trim().slice(0, CHAT_NAME_MAX);
+            writeState(node, current);
+            close();
+            render(node);
+        };
+        hidden.forEach(c => { c.dataset.was = c.style.display; c.style.display = "none"; });
+        ok.onclick = save;
+        cancel.onclick = close;
+        input.addEventListener("keydown", e => {
+            e.stopPropagation();
+            if (e.key === "Enter") { e.preventDefault(); save(); }
+            if (e.key === "Escape") close();
+        });
+        top.append(input, ok, cancel);
+        input.focus();
+        input.select();
+    };
     if (keepChats) {
-        top.append(saved, fresh, purge, exportButton, importButton, importFile);
+        top.append(saved, rename, fresh, purge, exportButton, importButton, importFile);
     } else {
         fresh.title = "Erase this chat and start an empty one (asks once).";
         fresh.style.flex = "1";
-        top.append(fresh, exportButton, importButton, importFile);
+        top.append(rename, fresh, exportButton, importButton, importFile);
     }
     const log = el("div", "h3chat-log");
     const input = el("textarea", "h3chat-input");
@@ -2683,7 +2732,7 @@ function build(node, keepChats) {
         stopChain(node);
         if (running) post(node, "stop");
     };
-    Object.assign(node.h3chat, {root, statusEl, log, input, send, stop, autoEl, reviewEl, saved, fresh, purge, pendingEl, pending: [],
+    Object.assign(node.h3chat, {root, statusEl, log, input, send, stop, autoEl, reviewEl, saved, rename, fresh, purge, pendingEl, pending: [],
                                 keepChats, full: keepChats, status: "idle", note: "", execId: String(node.id)});
     node.h3chat.stateWidget = widget(node, "chat_state");
     hideWidget(node.h3chat.stateWidget);
@@ -2708,7 +2757,8 @@ function onState(detail) {
         const state = readState(node);
         writeState(node, {messages: detail.messages || [], chosen: detail.chosen || "", go: state.go,
                           archive: state.archive, seen: detail.seen ?? state.seen, cont: state.cont,
-                          used: detail.used !== undefined ? detail.used : state.used, sequence: state.sequence});
+                          used: detail.used !== undefined ? detail.used : state.used, sequence: state.sequence,
+                          name: state.name});
         if (node.h3chat.full && detail.script && typeof detail.script === "object") {
             const typing = document.activeElement === node.h3chat.scriptEl;
             const script = typing ? {...detail.script, text: readScript(node).text} : {...detail.script};
