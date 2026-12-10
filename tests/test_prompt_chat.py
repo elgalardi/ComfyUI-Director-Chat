@@ -383,7 +383,7 @@ class PromptChatTests(unittest.TestCase):
     def test_skill_input_only_on_the_full_chat(self):
         full = [i.id for i in chat.DirectorChat.define_schema().inputs]
         simple = [i.id for i in chat.DirectorChatSimple.define_schema().inputs]
-        self.assertEqual(full[-8:], ["skill", "references", "script", "system_preset", "director_craft", "adult_realism", "send_video", "audio_refs"])
+        self.assertEqual(full[-8:], ["skill", "references", "script", "system_preset", "director_craft", "adult_detail", "send_video", "audio_refs"])
         self.assertNotIn("reference_images", full)  # the full chat has its own pictures
         self.assertIn("reference_images", simple)
         outputs = [o.id for o in chat.DirectorChat.define_schema().outputs]
@@ -759,7 +759,7 @@ class PromptChatTests(unittest.TestCase):
         self.assertTrue(chat.DirectorChat.validate_inputs(system_preset="deleted file"))
         for cls in (chat.DirectorChat, chat.DirectorChatSimple):
             inputs = [i.id for i in cls.define_schema().inputs]
-            tail = ["system_preset", "director_craft", "adult_realism", "send_video"]
+            tail = ["system_preset", "director_craft", "adult_detail", "send_video"]
             if cls.SKILLS:
                 tail.append("audio_refs")
             self.assertEqual(inputs[-len(tail):], tail)  # last: saved workflows keep their values

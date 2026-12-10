@@ -1989,7 +1989,7 @@ class DirectorChat(io.ComfyNode):
                                          "continuity, dialogue, light, rhythm, repairs) added after the system prompt "
                                          "for video. Left out with the H3 Image preset. Edit director_craft.txt to "
                                          "change it."),
-                io.Boolean.Input("adult_realism", default=False,
+                io.Boolean.Input("adult_detail", default=False,
                                  tooltip="Adult detail (NSFW): for adult scenes, in any style (photoreal, anime, 3D), "
                                          "the LLM names and describes intimate anatomy and the act itself (penetration, "
                                          "rubbing, rhythm, contact) precisely and the same in every clip (adult_craft.txt). "
@@ -2021,7 +2021,7 @@ class DirectorChat(io.ComfyNode):
     @classmethod
     def execute(cls, llm=None, reference_images=None, seconds_per_scene=None, system_prompt=DEFAULT_SYSTEM_PROMPT,
                 wait_for_chat=True, reasoning=False, max_tokens=2000, chat_state="", skill=SKILL_NONE, references="",
-                script="", system_preset=SYSTEM_USER, director_craft=True, adult_realism=False, send_video=False,
+                script="", system_preset=SYSTEM_USER, director_craft=True, adult_detail=False, send_video=False,
                 audio_refs="", unique_id=None, **_ignored):
         state = _state(chat_state)
         refs = references_from(references) if cls.SKILLS else None
@@ -2039,7 +2039,7 @@ class DirectorChat(io.ComfyNode):
                             refs=refs, continued=state["cont"], audios=audios)
         if llm is None:
             raise RuntimeError("Director Chat: connect an LLM model.")
-        settings = {"system": resolve_system(system_preset, system_prompt, director_craft, adult_realism),
+        settings = {"system": resolve_system(system_preset, system_prompt, director_craft, adult_detail),
                     "reasoning": bool(reasoning), "video": bool(send_video),
                     "auto_pictures": cls.SKILLS, "continuation": cls.SKILLS,
                     "seconds": max(1.0, float(seconds_per_scene)) if seconds_per_scene else None}
@@ -2121,7 +2121,7 @@ def _register_routes():
         if data.get("system") is not None or data.get("system_preset") is not None:
             settings["system"] = resolve_system(data.get("system_preset"), data.get("system"),
                                                 data.get("director_craft") is not False,
-                                                bool(data.get("adult_realism")))
+                                                bool(data.get("adult_detail")))
         if data.get("reasoning") is not None:
             settings["reasoning"] = bool(data["reasoning"])
         if data.get("send_video") is not None:

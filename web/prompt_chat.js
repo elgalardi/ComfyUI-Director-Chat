@@ -350,14 +350,14 @@ async function post(node, action, text = "", images = undefined, extra = {}) {
     const reasoning = widget(node, "reasoning")?.value;
     const directorCraft = widget(node, "director_craft")?.value;
     const sendVideo = widget(node, "send_video")?.value;
-    const adultRealism = widget(node, "adult_realism")?.value;
+    const adultDetail = widget(node, "adult_detail")?.value;
     const references = node.h3chat.full ? readRefs(node) : undefined;
     const audioRefs = node.h3chat.full && widget(node, "audio_refs") ? readAudios(node) : undefined;
     const script = node.h3chat.full && widget(node, "script") ? readScript(node) : undefined;
     try {
         const r = await api.fetchApi("/directorchat/action", {
             method: "POST", headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({node: node.h3chat.execId, action, text, system, system_preset: systemPreset, director_craft: directorCraft, adult_realism: adultRealism, send_video: sendVideo, reasoning, images, references, script,
+            body: JSON.stringify({node: node.h3chat.execId, action, text, system, system_preset: systemPreset, director_craft: directorCraft, adult_detail: adultDetail, send_video: sendVideo, reasoning, images, references, script,
                                   audio_refs: audioRefs, ...extra}),
         });
         const data = await r.json();
@@ -804,7 +804,7 @@ function openSaved(node, index) {
 // ---- Export / import: the whole chat as a .json file, to load it again in any workflow ----
 const EXPORT_FORMAT = "h3_prompt_chat";
 const EXPORT_SETTINGS = ["system_preset", "system_prompt", "references", "reasoning", "max_tokens", "director_craft",
-                         "adult_realism", "send_video", "audio_refs"];
+                         "adult_detail", "send_video", "audio_refs"];
 
 function exportChat(node) {
     const state = readState(node);
@@ -863,7 +863,7 @@ async function importChat(node, file) {
 const AUTO_MAX = 20;  // as in prompt_chat.py
 const SCRIPT_TAB = false;  // the Script tab (script, ▶ Clip, auto mode) is switched off for now
 const FULL_HIDDEN = ["system_prompt", "wait_for_chat", "max_tokens", "reasoning", "skill", "references", "script",
-                     "system_preset", "director_craft", "adult_realism", "send_video", "audio_refs"];
+                     "system_preset", "director_craft", "adult_detail", "send_video", "audio_refs"];
 const MAX_REFS = 9;
 const MAX_AUDIOS = 3;  // MiniMax H3 Reference to Video: ref_audio_1..3 (<Audio 1..3>)
 const AUDIO_EXT = /\.(wav|mp3|flac|ogg|m4a|opus|aac)$/i;
@@ -1578,7 +1578,7 @@ function syncTools(node) {
     ui.waitEl.checked = widget(node, "wait_for_chat")?.value !== false;
     if (ui.craftEl) ui.craftEl.checked = widget(node, "director_craft")?.value !== false;
     if (ui.videoEl) ui.videoEl.checked = !!widget(node, "send_video")?.value;
-    if (ui.adultEl) ui.adultEl.checked = !!widget(node, "adult_realism")?.value;
+    if (ui.adultEl) ui.adultEl.checked = !!widget(node, "adult_detail")?.value;
     if (document.activeElement !== ui.tokensEl) ui.tokensEl.value = widget(node, "max_tokens")?.value ?? 2000;
 }
 
@@ -2007,7 +2007,7 @@ function buildFull(node, root, parts) {
     const craftEl = option("director_craft", say("Director's Craft (video)", "Director's Craft (video)"),
         say("Manual de dirección (puesta en escena, cámara, continuidad, diálogo, luz, ritmo, reparaciones) que se suma al system prompt para video. No se usa con H3 Image. Se edita en director_craft.txt.",
             "Directing manual (staging, camera, continuity, dialogue, light, rhythm, repairs) added to the system prompt for video. Not used with H3 Image. Edit director_craft.txt."), true);
-    const adultEl = option("adult_realism", say("Detalle adulto (NSFW)", "Adult detail (NSFW)"),
+    const adultEl = option("adult_detail", say("Detalle adulto (NSFW)", "Adult detail (NSFW)"),
         say("Para escenas adultas, en cualquier estilo (realista, anime, 3D): el LLM describe con precisión la anatomía íntima (términos anatómicos, tamaño, forma, tono, vello, estado, visibilidad) y el acto mismo (penetración, roce y frote, oral y manual, ritmo, reacción del cuerpo), y lo repite igual en cada clip. Límites fijos: solo adultos, con consentimiento. Se edita en adult_craft.txt. Algunos LLM con filtro pueden suavizarlo.",
             "For adult scenes, in any style (photoreal, anime, 3D): the LLM describes intimate anatomy (anatomical terms, size, shape, tone, hair, state, visibility) and the act itself (penetration, rubbing and friction, oral and manual, rhythm, how the bodies respond) precisely, the same in every clip. Fixed limits: adults only, consenting. Edit adult_craft.txt. Some filtered LLMs may soften it."), false);
     const videoEl = option("send_video", say("Enviar video del clip (Clip Bin)", "Send the clip as video (Clip Bin)"),
