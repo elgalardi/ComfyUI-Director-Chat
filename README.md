@@ -80,10 +80,13 @@ Three tabs:
   Director's Craft, Adult detail, send the clip as video, reasoning, wait for
   the chat and max tokens.
 
-> **Tip: changing references mid-conversation.** To change or add pictures,
-> videos or audio while you are talking with the chat, press **Stop** first,
-> make the changes, and make sure the chat received them (ask it what it sees
-> now) before you go on.
+> **Tip: stop before you change anything.** While the chat waits for you,
+> its workflow run is already going, with the values it had when it started.
+> To change or add pictures, videos or audio, or any setting of the workflow
+> (resolution, seconds per scene, LoRAs…), press **Stop** first, make the
+> changes, and send again so a new run starts with them; for references, make
+> sure the chat received them (ask it what it sees now) before you go on.
+> Otherwise the clip you are about to make still uses the old values.
 
 ### System prompts
 
