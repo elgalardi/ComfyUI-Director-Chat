@@ -80,6 +80,11 @@ Three tabs:
   Director's Craft, Adult detail, send the clip as video, reasoning, wait for
   the chat and max tokens.
 
+> **Tip: changing references mid-conversation.** To change or add pictures,
+> videos or audio while you are talking with the chat, press **Stop** first,
+> make the changes, and make sure the chat received them (ask it what it sees
+> now) before you go on.
+
 ### System prompts
 
 `system_preset` picks the system prompt:
