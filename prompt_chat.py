@@ -184,11 +184,14 @@ AUTO_MAX = 20  # automatic clips one Send 🎞 can chain
 REVIEW_RETRIES = 2  # Auto with Review: corrected takes of one clip before it stops
 
 
+FRESH_START = (" This is a fresh start, not a continuation: whatever happened in earlier stories or clips of this chat (clothes changed or removed, wet or dirty skin, positions, place, props, time of day) does not carry over unless these words ask for it; keep only the characters and references the user still uses, as they are defined by their references.")
+
+
 MODE_NOTES = {  # what the user asked for with the button they pressed (told with that message only)
     "chat": "CHAT ONLY: the user wants to talk, not a prompt. Answer in words; write NO prompt in this turn "
             "(leave the prompts empty), even if a prompt seems useful: offer it in words instead.",
     "prompt": "PROMPT: write at least one finished prompt in this turn: a NEW scene, not a continuation of the last "
-              "clip, unless the user's words say otherwise.",
+              "clip, unless the user's words say otherwise." + FRESH_START,
     "continue": "CONTINUE: write at least one finished prompt in this turn for the next clip, continuing the last "
                 "clip without a cut from its last frame (shown above), unless the user's words say otherwise.",
 }
@@ -198,7 +201,9 @@ def opening_note(total):
     """Prompt with Auto: the first automatic turn opens the story with a new scene."""
     return (f"[AUTO 1/{total}: the user lets you tell this story alone in {total} clips, one per turn; after each "
             "clip you will see its frames and write the next one, continuing it without a cut. Now write exactly "
-            "ONE prompt: the FIRST clip, a new scene that opens the story the user asked for in this chat"
+            "ONE prompt: the FIRST clip, a new scene that opens the story the user asks for in THIS message (if "
+            "earlier stories in this chat are different, they are finished)."
+            + FRESH_START + " Write the FIRST clip now"
             + (" and closes it in this single clip." if total <= 1 else "; do not end the story yet.")
             + " reply: one short line for the user, in their language.]")
 
@@ -248,7 +253,7 @@ def review_note(step, total, retry=0, opening=False):
             "REVIEW: REDO - <what is wrong, precisely>\n"
             "REVIEW: STOP - <why it cannot be fixed>\n"
             "OK: write exactly ONE prompt, the next clip, continuing without a cut from its last frame (same people, "
-            "outfits, place and light), moving the story toward what the user asked in this chat"
+            "outfits, place and light), moving the story toward what the user asked in the message that started this Auto run (▶ Auto 1/…)"
             + (". This is the last automatic clip: bring the story to a close." if last else
                "; do not end the story yet.")
             + ("\nREDO: this clip, the opening one, will be thrown away. Write exactly ONE corrected prompt for the "
