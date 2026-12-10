@@ -133,6 +133,10 @@ const STYLE = `
 .h3chat-clip video{width:100%;height:100%;object-fit:cover;display:block}
 .h3chat-clip small{position:absolute;left:2px;bottom:2px;font-size:10px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.75)}
 .h3chat-viewer-stage video{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%}
+.h3chat-refbar{display:flex;align-items:center;gap:6px;font-size:11px;cursor:pointer;user-select:none;opacity:.85;
+  padding:1px 2px;border-radius:4px}
+.h3chat-refbar:hover{opacity:1;background:rgba(255,255,255,.06)}
+.h3chat-refbar .sum{opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .h3chat-picker{position:absolute;inset:28px 0 0 0;z-index:5;display:flex;flex-direction:column;gap:6px;padding:8px;
   border-radius:6px;background:var(--comfy-menu-bg,#2a2a2a);border:1px solid var(--border-color,#555)}
 .h3chat-picker-grid{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));
@@ -988,7 +992,7 @@ function openVideoViewer(url, caption, start = 0, end = null) {
 function renderVideos(node) {
     const ui = node.h3chat;
     if (!ui.videosEl) return;
-    if (!widget(node, "video_refs")) { ui.videosEl.style.display = "none"; return; }
+    if (!widget(node, "video_refs")) { ui.videosEl.dataset.off = "1"; ui.videosEl.style.display = "none"; return; }
     const list = readVideos(node);
     const tags = videoSoundTags(node);
     ui.videosEl.replaceChildren();
@@ -1081,6 +1085,7 @@ function renderVideos(node) {
         ui.videosEl.appendChild(slot);
     }
     if (list.some(item => item.seconds == null)) fillVideoInfo(node);
+    syncRefsFold(node);
 }
 
 function setVideo(node, at, item) {
@@ -1204,6 +1209,27 @@ async function videoToSample(node, at) {
     }
 }
 
+// The references (pictures, videos, audio) fold away above the chat; a line says what is in them.
+function syncRefsFold(node) {
+    const ui = node.h3chat;
+    if (!ui.refBar) return;
+    const hidden = !!node.properties?.h3chat_refs_hidden;
+    for (const part of [ui.refsEl, ui.videosEl, ui.audiosEl]) {
+        if (part) part.style.display = hidden || part.dataset.off ? "none" : "";
+    }
+    if (hidden && ui.labelRow) { ui.labelRow.style.display = "none"; ui.labelRow.replaceChildren(); }
+    const pictures = readRefs(node).length;
+    const videos = widget(node, "video_refs") ? readVideos(node).length : 0;
+    const audios = widget(node, "audio_refs") ? readAudios(node).length : 0;
+    const parts = [say(`${pictures} imagen(es)`, `${pictures} picture(s)`)];
+    if (widget(node, "video_refs")) parts.push(say(`${videos} video(s)`, `${videos} video(s)`));
+    if (widget(node, "audio_refs")) parts.push(say(`${audios} audio(s)`, `${audios} audio(s)`));
+    ui.refBar.replaceChildren(el("b", "", (hidden ? "▸ " : "▾ ") + say("Referencias", "References")),
+                              el("span", "sum", parts.join(" · ")));
+    ui.refBar.title = hidden ? say("Mostrar imágenes, videos y audios", "Show pictures, videos and audio")
+                             : say("Ocultar imágenes, videos y audios", "Hide pictures, videos and audio");
+}
+
 function readAudios(node) {
     try {
         const list = JSON.parse(widget(node, "audio_refs")?.value || "[]");
@@ -1290,7 +1316,7 @@ async function fillAudioSeconds(node) {  // the file lengths, for the slots (ask
 function renderAudios(node) {
     const ui = node.h3chat;
     if (!ui.audiosEl) return;
-    if (!widget(node, "audio_refs")) { ui.audiosEl.style.display = "none"; return; }
+    if (!widget(node, "audio_refs")) { ui.audiosEl.dataset.off = "1"; ui.audiosEl.style.display = "none"; return; }
     const list = readAudios(node);
     const offset = widget(node, "video_refs") ? videoSoundTags(node).filter(Boolean).length : 0;
     ui.audiosEl.replaceChildren();
@@ -1358,6 +1384,7 @@ function renderAudios(node) {
         ui.audiosEl.appendChild(slot);
     }
     if (list.some(item => item.seconds == null)) fillAudioSeconds(node);
+    syncRefsFold(node);
 }
 
 function setAudio(node, at, item) {
@@ -1553,6 +1580,7 @@ function renderRefs(node) {
         });
         ui.refsEl.appendChild(slot);
     }
+    syncRefsFold(node);
 }
 
 function editLabel(node, at) {
@@ -2334,13 +2362,20 @@ function buildFull(node, root, parts) {
     const tools = el("div", "h3chat-tools");
     tools.style.display = "none";
 
+    const refBar = el("div", "h3chat-refbar");
+    refBar.onclick = () => {
+        node.properties = node.properties || {};
+        node.properties.h3chat_refs_hidden = !node.properties.h3chat_refs_hidden;
+        node.graph?.setDirtyCanvas?.(true, false);
+        syncRefsFold(node);
+    };
     const refsEl = el("div", "h3chat-refs");
     const videosEl = el("div", "h3chat-videos");
     const audiosEl = el("div", "h3chat-audios");
     const labelRow = el("div", "h3chat-tools");
     labelRow.style.display = "none";
     const chatPane = el("div", "h3chat-pane");
-    chatPane.append(parts.top, parts.purgePanel, tools, refsEl, videosEl, audiosEl, labelRow, parts.statusEl, parts.log, parts.pendingEl, parts.row);
+    chatPane.append(parts.top, parts.purgePanel, tools, refBar, refsEl, videosEl, audiosEl, labelRow, parts.statusEl, parts.log, parts.pendingEl, parts.row);
 
     const systemPane = el("div", "h3chat-pane");
     systemPane.style.display = "none";
@@ -2437,7 +2472,7 @@ function buildFull(node, root, parts) {
     ui.showTab = show;
     systemEl.addEventListener("wheel", e => e.stopPropagation(), {passive: true});
     root.append(tabs, chatPane, scriptPane, systemPane, settingsPane);
-    Object.assign(ui, {reasoningEl, refsEl, videosEl, audiosEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl, adultEl});
+    Object.assign(ui, {reasoningEl, refBar, refsEl, videosEl, audiosEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl, adultEl});
 }
 
 function build(node, keepChats) {
