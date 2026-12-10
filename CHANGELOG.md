@@ -26,6 +26,10 @@
 - Image viewer: 🔍 on references and the browser, click on chat thumbnails.
 - ✎ renames a chat: the name shows in Previous chats, goes with exports and
   imports, and names the exported file.
+- Fewer outputs: Director Chat gives `edit_prompt`, `continuous_scene_count`,
+  `continue` and `references` (one cable); the new node **Director Chat —
+  References** opens it into the pictures, audio, videos, the videos' sounds
+  and the diagnostics.
 - Auto spreads the idea over the clips: its first turn splits it into one
   part per clip ("Clip 1: …" lines at the end of the reply, shown in the chat),
   writes only Clip 1, and every later turn is reminded of the split and of

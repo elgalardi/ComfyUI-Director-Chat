@@ -225,10 +225,15 @@ answers in plain text.
 
 ### Outputs
 
-The chosen prompt (`edit_prompt`), `validation`, `usage_stats`,
-`continuous_scene_count`, `debug_request`, `raw_response` (the conversation
-as text), `picture_1…picture_9`, `continue`, `audio_1…audio_3`, `video_1`,
-`video_2`, `video_audio_1` and `video_audio_2`.
+Director Chat keeps four: the chosen prompt (`edit_prompt`),
+`continuous_scene_count`, `continue` and `references`, one cable with the
+pictures, audio and videos. Connect `references` to **Director Chat —
+References** and put that node next to the nodes that use them: it opens the
+cable into `picture_1…picture_9`, `audio_1…audio_3`, `video_1`, `video_2`,
+`video_audio_1`, `video_audio_2` (empty slots give nothing), and the
+diagnostics `validation`, `usage_stats`, `debug_request` and `raw_response`
+(the conversation as text). The outputs named in the sections above are the
+ones of that node.
 
 ## Install / update
 

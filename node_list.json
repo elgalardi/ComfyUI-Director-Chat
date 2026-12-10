@@ -1,6 +1,7 @@
 {
   "DirectorChat": "Director Chat",
   "DirectorChatSimple": "Director Chat (Simple)",
+  "DirectorChatReferences": "Director Chat — References",
   "DirectorChatPreview": "Director Chat — Prompt Preview",
   "DirectorChatOpenRouter": "Director Chat — OpenRouter",
   "DirectorChatLLMAPI": "Director Chat — LLM (API)",

@@ -2475,8 +2475,8 @@ function buildFull(node, root, parts) {
     settingsPane.appendChild(tokensRow);
     settingsPane.appendChild(el("span", "h3chat-auto-info", say("Se aplica desde el próximo mensaje.", "Applies from the next message.")));
     settingsPane.appendChild(el("span", "h3chat-auto-info", say(
-        "🎞 Continuar, Auto, Review y el video del clip usan el Clip Bin de ComfyUI-SimpleH3Chain (MiniMax H3); aparecen solo si está instalado. Los presets H3 y las salidas picture_1…9 están pensados para MiniMax H3; con tu propio system prompt el chat sirve para cualquier modelo.",
-        "🎞 Continue, Auto, Review and the clip video use the Clip Bin of ComfyUI-SimpleH3Chain (MiniMax H3); they show only when it is installed. The H3 presets and the picture_1…9 outputs are made for MiniMax H3; with your own system prompt the chat works for any model.")));
+        "🎞 Continuar, Auto, Review y el video del clip usan el Clip Bin de ComfyUI-SimpleH3Chain (MiniMax H3); aparecen solo si está instalado. Los presets H3 y las salidas de “Director Chat — References” están pensados para MiniMax H3; con tu propio system prompt el chat sirve para cualquier modelo.",
+        "🎞 Continue, Auto, Review and the clip video use the Clip Bin of ComfyUI-SimpleH3Chain (MiniMax H3); they show only when it is installed. The H3 presets and the outputs of “Director Chat — References” are made for MiniMax H3; with your own system prompt the chat works for any model.")));
 
     const scriptPane = buildScriptPane(node);
     const show = which => {

@@ -3,7 +3,7 @@ Ready-made system prompts for MiniMax H3; any other model works with your own sy
 from comfy_api.latest import ComfyExtension, io, ui
 
 from .llm_providers import H3LLMFromCLIP, H3LLMModelAPI, H3OllamaModel, H3OpenRouterModel, H3QwenLocalModel
-from .prompt_chat import DirectorChat, DirectorChatSimple
+from .prompt_chat import DirectorChat, DirectorChatReferences, DirectorChatSimple
 
 
 class DirectorChatPreview(io.ComfyNode):
@@ -32,6 +32,7 @@ class DirectorChatExtension(ComfyExtension):
         return [
             DirectorChat,
             DirectorChatSimple,
+            DirectorChatReferences,
             DirectorChatPreview,
             H3OpenRouterModel, H3LLMModelAPI, H3OllamaModel, H3QwenLocalModel, H3LLMFromCLIP,
         ]

@@ -26,6 +26,16 @@ except Exception as error:  # noqa: BLE001
     REASON = f"ComfyUI not importable: {error}"
 
 
+
+def flat(result):
+    """The chat's outputs plus what Director Chat — References opens, in the old one-node order."""
+    prompt, count, cont, bundle = result
+    opened = chat.DirectorChatReferences.execute(references=bundle).result
+    pictures, audios, videos = opened[:9], opened[9:12], opened[12:16]
+    validation, usage, debug, raw = opened[16:]
+    return (prompt, validation, usage, count, debug, raw) + tuple(pictures) + (cont,) + tuple(audios) + tuple(videos)
+
+
 class FakeLLM:
     def __init__(self, replies):
         self.replies, self.payloads = list(replies), []
@@ -387,10 +397,16 @@ class PromptChatTests(unittest.TestCase):
         self.assertNotIn("reference_images", full)  # the full chat has its own pictures
         self.assertIn("reference_images", simple)
         outputs = [o.id for o in chat.DirectorChat.define_schema().outputs]
-        self.assertEqual(len(outputs), 23)
-        self.assertEqual(outputs[15:], ["continue", "audio_1", "audio_2", "audio_3", "video_1", "video_2",
-                                        "video_audio_1", "video_audio_2"])  # new outputs go last
-        self.assertEqual(len(chat.DirectorChatSimple.define_schema().outputs), 6)
+        self.assertEqual(outputs, ["edit_prompt", "continuous_scene_count", "continue", "references"])
+        opened = [o.id for o in chat.DirectorChatReferences.define_schema().outputs]
+        self.assertEqual(opened[:9], [f"picture_{n}" for n in range(1, 10)])
+        self.assertEqual(opened[9:], ["audio_1", "audio_2", "audio_3", "video_1", "video_2", "video_audio_1",
+                                      "video_audio_2", "validation", "usage_stats", "debug_request", "raw_response"])
+        self.assertEqual([o.id for o in chat.DirectorChatSimple.define_schema().outputs],
+                         ["edit_prompt", "continuous_scene_count", "references"])
+        empty = chat.DirectorChatReferences.execute(references=None).result
+        self.assertEqual(empty[:16], (None,) * 16)
+        self.assertEqual(len(chat.DirectorChatSimple.define_schema().outputs), 3)
         self.assertNotIn("skill", simple)
         self.assertTrue(chat.DirectorChat.validate_inputs(skill="Bible Builder"))  # an old workflow still runs
 
@@ -825,9 +841,9 @@ class PromptChatTests(unittest.TestCase):
             image = chat.load_reference(refs[0])
             self.assertEqual(tuple(image.shape), (1, 704, 1440, 3))  # 1024x1024 total pixels, divisible by 32
             out = chat.DirectorChat._out("P", "how", 0, [], refs=refs + [{"name": "gone.png", "subfolder": "", "label": ""}])
-            self.assertEqual([None if v is None else tuple(v.shape) for v in out.result[6:9]],
+            self.assertEqual([None if v is None else tuple(v.shape) for v in flat(out.result)[6:9]],
                              [(1, 704, 1440, 3), (1, 1248, 832, 3), None])
-            self.assertIn("3 picture(s)", out.result[1])
+            self.assertIn("3 picture(s)", flat(out.result)[1])
         finally:
             chat._input_root = original
 
@@ -941,12 +957,12 @@ class PromptChatTests(unittest.TestCase):
         self.assertEqual(chat.DirectorChat.execute(llm=None, wait_for_chat=True, chat_state=go).result[0], "Go prompt")
         with self.assertRaisesRegex(RuntimeError, "no prompt has been chosen"):
             chat.DirectorChat.execute(llm=None, wait_for_chat=False, chat_state="")
-        self.assertEqual(len(out.result), 23)
-        self.assertEqual(out.result[6:], tuple([None] * 9) + (False,) + (None,) * 7)  # no pictures, audio or video
+        self.assertEqual(len(out.result), 4)
+        self.assertEqual(flat(out.result)[6:], tuple([None] * 9) + (False,) + (None,) * 7)  # no pictures, audio or video
         cont = json.dumps({"chosen": "Next", "go": True, "cont": True})
-        self.assertIs(chat.DirectorChat.execute(llm=None, wait_for_chat=True, chat_state=cont).result[15], True)
-        self.assertEqual(out.result[3], 1)
-        self.assertIn("User: hi", out.result[5])
+        self.assertIs(chat.DirectorChat.execute(llm=None, wait_for_chat=True, chat_state=cont).result[2], True)
+        self.assertEqual(out.result[1], 1)
+        self.assertIn("User: hi", flat(out.result)[5])
         self.assertEqual(chat.DirectorChat.fingerprint_inputs(wait_for_chat=True, chat_state=go), go)
 
     def _wav(self, path, seconds=2.0, rate=8000):
@@ -991,7 +1007,7 @@ class PromptChatTests(unittest.TestCase):
             original = chat.reference_path
             chat.reference_path = lambda ref, r=None: original(ref, root)
             try:
-                out = chat.DirectorChat._out("P", "test", 0, [], refs=[], audios=items[:1]).result
+                out = flat(chat.DirectorChat._out("P", "test", 0, [], refs=[], audios=items[:1]).result)
             finally:
                 chat.reference_path = original
             self.assertEqual(len(out), 23)
@@ -1053,7 +1069,7 @@ class PromptChatTests(unittest.TestCase):
             original = chat.reference_path
             chat.reference_path = lambda ref, r=None: original(ref, root)
             try:
-                out = chat.DirectorChat._out("P", "test", 0, [], refs=[], videos=items).result
+                out = flat(chat.DirectorChat._out("P", "test", 0, [], refs=[], videos=items).result)
                 llm = FakeLLM([json.dumps({"reply": "ok", "prompts": []})])
                 chat.answer(llm, "S", [{"role": "user", "text": "hola"}], [], 1000, videos=items,
                             videos_content=chat.video_content(items),

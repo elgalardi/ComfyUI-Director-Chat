@@ -20,6 +20,8 @@ import time
 
 from comfy_api.latest import io
 
+REFS = io.Custom("DIRECTOR_CHAT_REFS")  # the chat's pictures, audio and videos in one cable
+
 MAX_PICTURES = 9
 REASONING_TOKENS = 8000
 EVENT = "directorchat.state"
@@ -2302,10 +2304,10 @@ class DirectorChat(io.ComfyNode):
                                          "sound) to LLMs that take video (e.g. Gemini on OpenRouter). If the LLM "
                                          "does not take it, the frames are used."),
             ] + audio_in,
-            outputs=[io.String.Output("edit_prompt"), io.String.Output("validation"), io.String.Output("usage_stats"),
-                     io.Int.Output("continuous_scene_count"), io.String.Output("debug_request"),
-                     io.String.Output("raw_response", tooltip="The whole conversation as text.")] + pictures_out
-                    + continue_out + audios_out + videos_out,
+            outputs=[io.String.Output("edit_prompt"), io.Int.Output("continuous_scene_count")] + continue_out
+                    + [REFS.Output("references", tooltip="The pictures, audio and videos of the chat (and its "
+                                                          "diagnostics) in one cable: connect it to Director Chat — "
+                                                          "References, which opens it into its outputs.")],
             hidden=[io.Hidden.unique_id],
             is_output_node=True,
         )
@@ -2406,7 +2408,56 @@ class DirectorChat(io.ComfyNode):
             if audios:
                 validation += f" · {len(audios)} audio(s)"
             values[1] = validation
-        return io.NodeOutput(*values)
+        bundle = {"validation": values[1], "usage_stats": values[2], "debug_request": values[4],
+                  "raw_response": values[5]}
+        if not cls.SKILLS:
+            return io.NodeOutput(values[0], values[3], bundle)
+        bundle.update(pictures=values[6:15], audios=values[16:19], videos=values[19:21], video_audios=values[21:23])
+        return io.NodeOutput(values[0], values[3], values[15], bundle)
+
+
+class DirectorChatReferences(io.ComfyNode):
+    """Opens the chat's references cable into pictures, audio and videos, next to the nodes that use them."""
+
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="DirectorChatReferences",
+            display_name="Director Chat — References",
+            category="Director Chat",
+            search_aliases=["chat references", "director references", "pictures audio video"],
+            description="Opens the `references` cable of Director Chat into its pictures, audio samples, videos and "
+                        "the videos' sounds (empty slots give nothing), plus the chat's diagnostics. Put it next to "
+                        "MiniMax H3 Reference to Video.",
+            inputs=[REFS.Input("references")],
+            outputs=[io.Image.Output(f"picture_{n}", tooltip=f"Reference picture {n} (<Picture {n}>), resized like "
+                                                              "Optional Reference Resize (1024, total pixels, /32).")
+                     for n in range(1, MAX_PICTURES + 1)]
+                    + [io.Audio.Output(f"audio_{n}", tooltip=f"Audio sample {n}, cut to its part: ref_audio_{n} "
+                                                              "of Reference to Video (its <Audio N> comes after the "
+                                                              "videos' sounds).") for n in range(1, MAX_AUDIOS + 1)]
+                    + [io.Image.Output(f"video_{n}", tooltip=f"Reference video {n} (<Video {n}>): the part chosen, "
+                                                              "24 fps, 768 short edge: ref_video_"
+                                                              f"{n}.") for n in range(1, MAX_VIDEOS + 1)]
+                    + [io.Audio.Output(f"video_audio_{n}", tooltip=f"The sound of video {n} when its 🔊 is on: "
+                                                                    f"ref_video_audio_{n}.")
+                       for n in range(1, MAX_VIDEOS + 1)]
+                    + [io.String.Output("validation"), io.String.Output("usage_stats"),
+                       io.String.Output("debug_request"),
+                       io.String.Output("raw_response", tooltip="The whole conversation as text.")],
+        )
+
+    @classmethod
+    def execute(cls, references=None) -> io.NodeOutput:
+        bundle = references if isinstance(references, dict) else {}
+
+        def part(key, size):
+            items = list(bundle.get(key) or [])[:size]
+            return items + [None] * (size - len(items))
+        return io.NodeOutput(*part("pictures", MAX_PICTURES), *part("audios", MAX_AUDIOS),
+                             *part("videos", MAX_VIDEOS), *part("video_audios", MAX_VIDEOS),
+                             str(bundle.get("validation") or ""), str(bundle.get("usage_stats") or ""),
+                             str(bundle.get("debug_request") or ""), str(bundle.get("raw_response") or ""))
 
 
 class DirectorChatSimple(DirectorChat):
