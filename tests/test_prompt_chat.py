@@ -270,11 +270,11 @@ class PromptChatTests(unittest.TestCase):
         self.assertEqual(chat.resolve_system("User", "Mine.", False), "Mine.")
         self.assertNotIn("GOLDEN RULES", chat.resolve_system("H3 Image (text to image, edit)", "", True))
         adult = chat.resolve_system("H3 Image (text to image, edit)", "", True, True)  # any preset
-        self.assertIn("ADULT REALISM", adult)
+        self.assertIn("ADULT DETAIL", adult)
         self.assertTrue(adult.endswith(chat.ADULT_LIMITS))  # the fixed limits always come with it
-        self.assertNotIn("ADULT REALISM", chat.resolve_system("User", "Mine.", True, False))
+        self.assertNotIn("ADULT DETAIL", chat.resolve_system("User", "Mine.", True, False))
         both = chat.resolve_system("User", "Mine.", True, True)
-        self.assertLess(both.index("GOLDEN RULES"), both.index("ADULT REALISM"))
+        self.assertLess(both.index("GOLDEN RULES"), both.index("ADULT DETAIL"))
 
     def test_the_chosen_prompt_is_kept_for_the_clip_bin(self):
         chat._remember_choice("She smiles.", True, prompt_id="run-1")

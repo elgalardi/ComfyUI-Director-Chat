@@ -71,7 +71,7 @@ def craft_applies(preset):
 
 
 ADULT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "adult_craft.txt")
-# Fixed, not in the editable file: it always comes with Adult realism.
+# Fixed, not in the editable file: it always comes with Adult detail.
 ADULT_LIMITS = ("ABSOLUTE LIMITS (always, whatever else is asked): every person in a sexual or nude scene is an "
                 "adult, 18 or older, described with clearly adult features and bodies. Never describe or imply a "
                 "minor, never use words or features that suggest someone younger (child, teen, schoolgirl, "
@@ -81,7 +81,8 @@ ADULT_LIMITS = ("ABSOLUTE LIMITS (always, whatever else is asked): every person 
 
 
 def load_adult():
-    """Adult realism: precise anatomical description for adult scenes (adult_craft.txt) and the fixed limits."""
+    """Adult detail: precise anatomy and sexual action for adult scenes, in any style (adult_craft.txt), and the
+    fixed limits."""
     try:
         with open(ADULT_FILE, encoding="utf-8") as handle:
             text = handle.read().strip()
@@ -92,7 +93,7 @@ def load_adult():
 
 def resolve_system(preset, text, craft=False, adult=False):
     """The system prompt in use: the chosen ready-made one, or the user's own text; with craft, Director's Craft
-    follows it (video presets); with adult, Adult realism (any preset)."""
+    follows it (video presets); with adult, Adult detail (any preset)."""
     loaded = load_system_preset(preset)
     system = loaded if loaded is not None else str(text or "")
     blocks = [system.rstrip()]
@@ -1989,9 +1990,10 @@ class DirectorChat(io.ComfyNode):
                                          "for video. Left out with the H3 Image preset. Edit director_craft.txt to "
                                          "change it."),
                 io.Boolean.Input("adult_realism", default=False,
-                                 tooltip="Adult realism: for adult scenes the LLM names and describes intimate "
-                                         "anatomy precisely and consistently (adult_craft.txt), with fixed limits: "
-                                         "adults only, consenting."),
+                                 tooltip="Adult detail (NSFW): for adult scenes, in any style (photoreal, anime, 3D), "
+                                         "the LLM names and describes intimate anatomy and the act itself (penetration, "
+                                         "rubbing, rhythm, contact) precisely and the same in every clip (adult_craft.txt). "
+                                         "Fixed limits: adults only, consenting."),
                 io.Boolean.Input("send_video", default=False,
                                  tooltip="🎞 Continue and the Auto review also send the clip itself (480p, with "
                                          "sound) to LLMs that take video (e.g. Gemini on OpenRouter). If the LLM "

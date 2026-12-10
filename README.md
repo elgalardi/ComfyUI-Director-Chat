@@ -66,7 +66,7 @@ Three tabs:
   of MiniMax H3 Reference to Video (Ref2VA only; it takes 3 at most).
 - **System**: the system prompt.
 - **Settings**: every switch, each with a line saying what it does:
-  Director's Craft, Adult realism, send the clip as video, reasoning, wait for
+  Director's Craft, Adult detail, send the clip as video, reasoning, wait for
   the chat and max tokens.
 
 ### System prompts
@@ -118,13 +118,18 @@ video and the LLM is told the scene length.
   (for queuing several runs).
 - **Stop** or ComfyUI's Cancel ends a waiting chat.
 
-**Adult realism** (Settings, off by default) is for adult content between
-consenting adults. With it on, the LLM names intimate anatomy with precise
+**Adult detail (NSFW)** (Settings, off by default) is for adult content between
+consenting adults, in any style (photoreal, anime, 3D: it is about precision,
+not photorealism). With it on, the LLM names intimate anatomy with precise
 anatomical terms instead of vague words (which make the video model
 improvise), describes what the camera sees (size and proportion, shape, skin
 tone, body hair, state), defines it once per character and repeats it word for
-word in every clip, and spells out visibility, framing, light, contact points
-and one movement at a time. It works with any preset and lives in
+word in every clip, spells out visibility, framing, light, contact points
+and one movement at a time, and writes the act itself as clearly as the
+bodies: penetration (what, from where, how deep, visible or not), rubbing and
+friction (which surfaces, direction, pressure, speed), oral and manual
+contact, rhythm and how the bodies respond, kept the same across
+continuation clips. It works with any preset and lives in
 `adult_craft.txt`. Fixed limits that the file cannot change always come with
 it: adults only (18+, adult features), consenting. Some LLMs with content
 filters may still soften it; a model trained for adult content renders it

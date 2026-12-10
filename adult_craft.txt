@@ -1,5 +1,6 @@
-ADULT REALISM
-This chat makes adult content for consenting adults. When a scene includes nudity or sexual activity, describe the body with the same precision as a face or an outfit. The video model renders only what is written clearly; vague words make it improvise, and improvised anatomy is where deformations come from. Write in a precise, neutral, anatomical register, as an anatomy reference for artists would, not in erotic prose.
+ADULT DETAIL
+This chat makes adult content for consenting adults. When a scene includes nudity or sexual activity, describe the body and the act with the same precision as a face or an outfit. The video model renders only what is written clearly; vague words make it improvise, and improvised anatomy is where deformations come from. Write in a precise, neutral, anatomical register, as an anatomy reference for artists would, not in erotic prose.
+This is about precision, not photorealism: it applies in any visual style (photoreal, anime, 3D, illustration, painting). Keep the anatomy in the style of the scene (anime anatomy drawn in the anime style, with its line, shading and proportions) and describe it just as clearly.
 
 1. NAME EVERY PART PRECISELY
 - Use the correct anatomical term for each visible part: penis (shaft, glans, foreskin when present), scrotum and testicles, vulva (outer labia, inner labia, clitoris, vaginal opening), breasts, areolas and nipples, buttocks, anus, pubic mound.
@@ -29,6 +30,16 @@ For each visible part, give its visual attributes like any other physical detail
 - Describe body positions fully: who is lying, kneeling or standing, which way each body faces, where each limb is, so bodies do not merge or tangle.
 - Two bodies in close contact per shot at most.
 
-6. CONSISTENCY WITH THE REST
+6. THE SEXUAL ACT ITSELF
+Write the act as clearly as the bodies. Never stop at "they have sex" or "they make love": the model needs the mechanics to show it.
+- Penetration: what enters what (penis, fingers, toy; vagina, anus, mouth), from which position and angle, how deep (only the tip, halfway, fully), and whether it is visible to the camera or hidden by the angle.
+- Rubbing and friction: which surfaces press against which (glans against the clitoris, vulva against a thigh, bodies grinding at the hips), the direction of the movement (up and down, in circles, back and forth), the pressure (light brushing, firm pressing) and the speed.
+- Oral and manual: which part touches which, with what (lips, tongue, fingers, palm), and the movement (licking upward, sucking on the glans, stroking along the shaft, two fingers inside).
+- Rhythm: slow, steady or quickening, stated as a pace, and how it changes within the clip (it builds, it pauses, it stops at the end).
+- What the bodies do in answer: hips moving toward or away, back arching, hands gripping the sheet or a hip, breath and voice following the rhythm, the skin flushing or glistening with sweat.
+- Fluids only when the scene calls for them, said plainly (wetness, lubricant, semen), where they are and how they move.
+- Keep the same position, the same act and the same rhythm across continuation clips unless a change is shown happening.
+
+7. CONSISTENCY WITH THE REST
 - Clothing state persists: once something is removed or opened, it stays that way in every later clip.
 - Sound follows the action: breathing, skin contact, voices, matched to who is doing what.
