@@ -118,6 +118,47 @@ def _completion_content(result, payload: dict, llm, stage: str):
     return content
 
 
+TUNABLE = ("temperature", "seed", "top_p", "top_k", "frequency_penalty", "presence_penalty", "max_tokens",
+           "max_completion_tokens", "response_format", "reasoning", "usage")
+
+
+def _unsupported_params(error_text, payload):
+    """The request fields a provider refused as unsupported for this model (e.g. temperature and seed on some
+    reasoning models), when they are optional ones the node can leave out."""
+    text = str(error_text or "")
+    found = set()
+    for match in re.finditer(r'"(?:unsupported_parameters|param)"\s*:\s*(\[[^\]]*\]|"[^"]*")', text):
+        try:
+            value = json.loads(match.group(1))
+        except ValueError:
+            continue
+        found.update([value] if isinstance(value, str) else [v for v in value if isinstance(v, str)])
+    said = re.search(r"not supported for this model:\s*([a-z_,\s]+)", text, re.I)
+    if said:
+        found.update(part.strip() for part in said.group(1).split(",") if part.strip())
+    if not re.search(r"unsupported|not supported", text, re.I):
+        return []
+    return [name for name in TUNABLE if name in found and name in payload]
+
+
+def _send_dropping_unsupported(owner, payload, send):
+    """send(payload), leaving out what this model refused once (remembered on owner): a 400 for an unsupported
+    optional parameter is retried without it instead of failing the chat."""
+    dropped = getattr(owner, "_dropped_params", set())
+    payload = {k: v for k, v in payload.items() if k not in dropped}
+    for _ in range(3):
+        try:
+            return send(payload)
+        except RuntimeError as error:
+            refused = _unsupported_params(str(error), payload)
+            if not refused:
+                raise
+            dropped = dropped | set(refused)
+            owner._dropped_params = dropped
+            payload = {k: v for k, v in payload.items() if k not in dropped}
+    return send(payload)
+
+
 def _openrouter_request(api_key: str, payload: dict, timeout_seconds: int) -> dict:
     request_data = json.dumps(payload).encode("utf-8")
     retry_delays = (2.0, 6.0)
@@ -249,6 +290,9 @@ class H3LLMModelAPIConnection:
                         + schema_text
                     )
                 request_payload["messages"] = messages
+        return _send_dropping_unsupported(self, request_payload, self._send)
+
+    def _send(self, request_payload):
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -646,14 +690,15 @@ class OpenRouterConnection:
         request = _with_cache_marks(request)
         if getattr(self, "_reasoning_required", False):
             request = _with_required_reasoning(request)
+        send = lambda body: _openrouter_request(key, body, int(self.timeout_seconds))  # noqa: E731
         try:
-            return _openrouter_request(key, request, int(self.timeout_seconds))
+            return _send_dropping_unsupported(self, request, send)
         except RuntimeError as error:
             if "reasoning is mandatory" not in str(error).lower() or (request.get("reasoning") or {}).get("enabled"):
                 raise
         # Some models (e.g. recent Claude Opus) refuse requests with reasoning off: think briefly instead.
         self._reasoning_required = True
-        return _openrouter_request(key, _with_required_reasoning(request), int(self.timeout_seconds))
+        return _send_dropping_unsupported(self, _with_required_reasoning(request), send)
 
 
 CACHE_MARKED = ("anthropic/", "google/")  # models that cache only the parts marked with cache_control

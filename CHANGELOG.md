@@ -26,6 +26,9 @@
 - Image viewer: 🔍 on references and the browser, click on chat thumbnails.
 - ✎ renames a chat: the name shows in Previous chats, goes with exports and
   imports, and names the exported file.
+- Models that refuse an optional parameter (temperature, seed... on some
+  reasoning models) get the request again without it, remembered for the
+  session, instead of failing (API and OpenRouter).
 - Fix: field names some models leave in the prompts list ("reply", "prompts")
   no longer show as prompt cards; an object instead of a list is read too.
 - Fix: prompts left out by 🧹 or the saver mode are listed in a node note on

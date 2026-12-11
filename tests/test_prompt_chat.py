@@ -187,6 +187,30 @@ class PromptChatTests(unittest.TestCase):
                    settings={"system": "SYS", "video": True})
         self.assertNotIn("video_url", json.dumps(llm.payloads[0]))
 
+    def test_unsupported_parameters_are_left_out(self):
+        from importlib import import_module
+        sd = import_module(chat.__package__ + ".llm_providers")
+        error = ('LLM Model (API) returned HTTP 400: {"error":{"message":"The requested parameter values are not '
+                 'supported for this model: temperature, seed.","param":"temperature","unsupported_parameters":'
+                 '["temperature","seed"]}}')
+        sent = []
+
+        def send(body):
+            sent.append(body)
+            if "temperature" in body or "seed" in body:
+                raise RuntimeError(error)
+            return {"ok": True}
+
+        class Owner:
+            pass
+        owner = Owner()
+        payload = {"messages": [], "temperature": 0.7, "seed": 3, "max_tokens": 10}
+        self.assertEqual(sd._send_dropping_unsupported(owner, payload, send), {"ok": True})
+        self.assertEqual(sent[-1], {"messages": [], "max_tokens": 10})
+        self.assertEqual(len(sd._send_dropping_unsupported(owner, payload, send) and sent), 3)  # remembered: no retry
+        with self.assertRaises(RuntimeError):  # other errors still fail
+            sd._send_dropping_unsupported(Owner(), payload, lambda body: (_ for _ in ()).throw(RuntimeError("HTTP 401")))
+
     def test_stray_items_in_the_prompts_list(self):
         real = "subject_definitions:\n<Subject 1> is the woman. summary: a scene."
         out = chat.parse_full(json.dumps({"reply": "ok", "prompts": [real, "reply", "prompts", ""]}))
