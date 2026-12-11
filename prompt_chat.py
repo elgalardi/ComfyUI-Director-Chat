@@ -1800,6 +1800,7 @@ def clean_usage(usage):
     return out
 
 
+PROMPT_TOKENS = 4000  # a Prompt, Continue or Auto turn gets at least this much room (only what is written is billed)
 SAVER_KEEP = 2  # saver mode: the prompts of the last 2 replies go in full, older ones as one line each
 SAVER_VIDEO_FRAMES = 3  # and 3 frames per reference video instead of 6
 NEW_STAGE = ("NEW STAGE: the user closed the earlier part of this chat; its prompts are only listed above, one line "
@@ -1868,6 +1869,13 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
     attachment = 0
     last_user = max((i for i, m in enumerate(messages) if m["role"] == "user"), default=-1)
     short = short_prompts(messages, saver)
+    # the one-line versions go as a node note on the next user message: put inside the assistant's own reply they
+    # taught the model to write its prompts in the reply (and the format broke)
+    left_out = {}
+    for i in sorted(short):
+        after = next((j for j in range(i + 1, len(messages)) if messages[j]["role"] == "user"), None)
+        if after is not None:
+            left_out.setdefault(after, []).extend(prompt_line(p) for p in messages[i].get("prompts") or [])
     stage_starts = {next((j for j in range(i + 1, len(messages)) if messages[j]["role"] == "user"), None)
                     for i, m in enumerate(messages) if m.get("stage_end")}
     for index, message in enumerate(messages):
@@ -1875,6 +1883,11 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
             continue
         if message["role"] == "user":
             said = f"[{message['note']}]\n\n{message['text']}" if message.get("note") else message["text"]
+            if index in left_out:
+                listed = "; ".join(f"({n}) {line}" for n, line in enumerate(left_out[index], 1))
+                said = (f"[Note from the node: your reply above also gave {len(left_out[index])} finished prompt(s), "
+                        f"left out here to save space (they were complete and correctly formatted): {listed}]"
+                        f"\n\n{said}")
             if index in stage_starts:
                 said = f"[{NEW_STAGE}]\n\n{said}"
             if index == last_user and message.get("mode") in MODE_NOTES:  # the button pressed, for this turn
@@ -1918,10 +1931,8 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
             first_user = False
         else:
             prompts = message.get("prompts") or []
-            if index in short and prompts:  # a closed stage or the saver mode: the prompt in one line
-                listed = "\n".join(f"[earlier prompt {n}, not repeated: {prompt_line(p)}]"
-                                    for n, p in enumerate(prompts, 1))
-                message = dict(message, text=(message.get("text", "") + "\n" + listed).strip(), prompts=[])
+            if index in short and prompts:  # a closed stage or the saver mode: told in the next user message
+                message = dict(message, prompts=[])
                 prompts = []
             clips = list(message.get("clips") or []) + [0] * len(prompts)
             changed = "(the script and its clips written here are now the SCRIPT and CLIP PLAN above)"
@@ -1942,6 +1953,8 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
                 said = json.dumps({"reply": message["text"], "prompts": prompts}, ensure_ascii=False)
             chat.append({"role": "assistant", "content": said})
     tokens = max(int(max_tokens), REASONING_TOKENS) if reasoning else int(max_tokens)  # thinking needs room
+    if asked.get("mode") in ("prompt", "continue") or auto:
+        tokens = max(tokens, PROMPT_TOKENS)  # a full H3 prompt plus the reply must fit, or the JSON breaks
     payload = {"messages": chat, "max_tokens": tokens, "temperature": float(temperature),
                "seed": len(messages), "reasoning": {"enabled": bool(reasoning)}}
     if not plain:
@@ -1952,6 +1965,10 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
     if extras is not None:
         extras["usage"] = usage_info(result)
     out = parse_full(sd._completion_content(result, payload, llm, "Director Chat"))
+    finish = str((((result or {}).get("choices") or [{}])[0] or {}).get("finish_reason") or "").lower()
+    if finish in ("length", "max_tokens") and not out["prompts"]:
+        raise RuntimeError(f"the answer was cut off at {tokens} tokens before the prompt was complete. Raise Max "
+                           "tokens in Settings, or ask for a shorter clip.")
     moved = []
     for index, prompt in enumerate(out["prompts"]):
         out["prompts"][index], plan = plan_out_of_prompt(prompt)

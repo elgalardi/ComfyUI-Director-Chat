@@ -187,6 +187,21 @@ class PromptChatTests(unittest.TestCase):
                    settings={"system": "SYS", "video": True})
         self.assertNotIn("video_url", json.dumps(llm.payloads[0]))
 
+    def test_cut_off_answers_and_prompt_room(self):
+        class Cut(FakeLLM):
+            def h3_chat_completion(self, payload):
+                self.payloads.append(payload)
+                return {"choices": [{"message": {"content": '{"reply": "x subject_definitions:'},
+                                     "finish_reason": "length"}], "usage": {}}
+        llm = Cut([])
+        with self.assertRaises(RuntimeError) as caught:
+            chat.answer(llm, "S", [{"role": "user", "text": "go", "mode": "prompt"}], [], 2000)
+        self.assertIn("cut off", str(caught.exception))
+        self.assertEqual(llm.payloads[0]["max_tokens"], chat.PROMPT_TOKENS)
+        llm = FakeLLM([json.dumps({"reply": "hi", "prompts": []})])
+        chat.answer(llm, "S", [{"role": "user", "text": "hola", "mode": "chat"}], [], 2000)
+        self.assertEqual(llm.payloads[0]["max_tokens"], 2000)
+
     def test_close_stage_and_saver_mode(self):
         long = "subject_definitions:\n" + "word " * 300
         messages = [{"role": "user", "text": "a"}, {"role": "assistant", "text": "one", "prompts": [long + "ONE"]},
@@ -202,7 +217,10 @@ class PromptChatTests(unittest.TestCase):
         self.assertIn("ONE", full)
         saver = sent(messages, saver=True)
         self.assertNotIn("ONE", json.dumps(saver))  # the oldest reply goes as one line
-        self.assertIn("earlier prompt 1, not repeated: word word", saver[2]["content"])
+        self.assertEqual(json.loads(saver[2]["content"])["prompts"], [])  # never put inside the reply
+        self.assertNotIn("word word", saver[2]["content"])
+        self.assertIn("left out here to save space", saver[3]["content"])
+        self.assertIn("(1) word word", saver[3]["content"])
         self.assertIn("TWO", json.dumps(saver))
         self.assertIn("THREE", json.dumps(saver))
         # 🧹: closed replies go as one line; the next user message opens a new stage

@@ -26,6 +26,10 @@
 - Image viewer: 🔍 on references and the browser, click on chat thumbnails.
 - ✎ renames a chat: the name shows in Previous chats, goes with exports and
   imports, and names the exported file.
+- Fix: prompts left out by 🧹 or the saver mode are listed in a node note on
+  the next message, not inside the LLM's own reply (the model copied that
+  shape and stopped filling the prompt card). Prompt, Continue and Auto turns
+  get at least 4000 tokens of room; an answer cut off by Max tokens says so.
 - 🧹 Close stage: earlier prompts reach the LLM as one line each, the
   conversation stays as context and a new stage begins. Saver mode (Settings)
   does it automatically (last 2 replies in full), sends a clip's frames once
