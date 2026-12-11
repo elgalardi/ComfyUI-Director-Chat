@@ -555,6 +555,9 @@ def script_block(script, seconds):
     return block
 
 
+_SCHEMA_KEYS = {"reply", "prompts", "prompt_clips", "script", "breakdown", "verdict", "problem", "continue"}
+
+
 def parse_full(content):
     """Everything the LLM wrote: reply, prompts, their clip numbers, and a new script or breakdown when given."""
     if isinstance(content, list):
@@ -570,7 +573,11 @@ def parse_full(content):
             data = json.loads(bare[:bare.rfind("}") + 1])
             if isinstance(data, dict) and any(k in data for k in ("reply", "prompts", "script", "breakdown")):
                 prompts = data.get("prompts") or []
+                if isinstance(prompts, dict):  # some models nest the object: keep its texts
+                    prompts = [v for v in prompts.values() if isinstance(v, str)]
                 prompts = [prompts] if isinstance(prompts, str) else prompts
+                # stray field names or scraps some models leave in the list ("reply", "prompts") are not prompts
+                prompts = [p for p in prompts if isinstance(p, str) and p.strip().lower() not in _SCHEMA_KEYS]
                 numbers = data.get("prompt_clips") if isinstance(data.get("prompt_clips"), list) else []
                 for index, prompt in enumerate(prompts):
                     if str(prompt).strip():

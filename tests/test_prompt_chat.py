@@ -187,6 +187,13 @@ class PromptChatTests(unittest.TestCase):
                    settings={"system": "SYS", "video": True})
         self.assertNotIn("video_url", json.dumps(llm.payloads[0]))
 
+    def test_stray_items_in_the_prompts_list(self):
+        real = "subject_definitions:\n<Subject 1> is the woman. summary: a scene."
+        out = chat.parse_full(json.dumps({"reply": "ok", "prompts": [real, "reply", "prompts", ""]}))
+        self.assertEqual(out["prompts"], [real])
+        out = chat.parse_full(json.dumps({"reply": "ok", "prompts": {"prompt": real}}))
+        self.assertEqual(out["prompts"], [real])
+
     def test_cut_off_answers_and_prompt_room(self):
         class Cut(FakeLLM):
             def h3_chat_completion(self, payload):

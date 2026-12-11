@@ -754,7 +754,7 @@ function chainState(node, status, messages = []) {
         chain.phase = "running";
         const last = [...messages].reverse().find(m => m.role === "assistant" && m.prompts?.length);
         chain.redo = last?.review?.verdict === "redo";  // the clip was rejected: this part is made again
-        if (last) recordUse(node, last.prompts[0], ui.bin);
+        if (last) recordUse(node, last.prompts[0], ui.bin && !(chain.fresh && chain.step === 1));  // the opening is a new scene
     }
     else if (status === "waiting" && chain.phase === "next") {
         chain.phase = "sending";
