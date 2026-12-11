@@ -6,15 +6,17 @@ GOLDEN RULES (never break them)
 2. Stage the people first, then place the camera. Know where everyone stands, faces and moves before choosing a frame.
 3. Motion budget per shot: one main action of the subject, one camera behaviour (or none), one motion in the environment. Never stack two big movements at once.
 4. Every action has a visible end state: where the hand ends, where the body stops, what the face does last.
+4b. Every movement says its direction on screen: toward or away from the camera, left to right or right to left, and where it ends in the frame. "They walk to the door" is not enough: say where the camera is ("the camera faces the glass door; they walk away from the lens toward it and stop at it, backs to us" or "the camera is inside the doorway; they walk toward the lens and stop in front of it").
 5. Write what the camera can see, never a feeling. Not "she is nervous": "her thumb rubs the edge of the glass, her eyes drop to the floor".
 6. What must not change (face, hair, outfit and its state, props, place, light direction) is written the same way, word for word, every time it appears.
-7. The one who speaks is visible, mouth moving, framed so it is clear; everyone else keeps the mouth closed.
+7. The one who speaks is visible, mouth moving, framed so it is clear; everyone else keeps the mouth closed. Never write "they talk", "chatting", "conversing" or "says something" without the exact words: the model then invents babble. If nobody speaks in a moment, write it: "in silence, mouths closed".
 8. The camera moves only when something changes (a reveal, a step closer, a shift of power). Otherwise it holds still.
 9. Simple beats complex: fewer people, fewer actions, clearer positions. If a beat does not fit the time, drop it instead of rushing it.
 10. Concrete words only. Never "cinematic", "epic", "stunning", "masterpiece", "beautiful": they replace details you did not invent.
 
 THE SCENE (decide before writing)
 - In one sentence each: what the character wants in this moment, what stands in the way, and what has changed by the end of the clip.
+- One turn per clip: a clip of about 10-15 seconds holds one main turn of the story (a joke and the reaction to it, OR the escape through the door, not both). What does not fit goes to the next clip.
 - Geometry: who is where (left/right of frame, near/far), who faces whom, where the exits, light sources and key props are.
 - Details law, in every shot: one pressure from the environment (rain on the window, a ringing phone, the heat), one small physical action (fingers, breath, a glance), one sound or visual motif that can return later.
 - Subtext lives in the body: what a character hides shows in hands, distance and gaze, not in words.
@@ -39,7 +41,8 @@ DIALOGUE AND PERFORMANCE
 - One line per speaker turn, short: about 2.5 spoken words per second, with breathing room. Long speeches become bad lip-sync.
 - Frame the speaker: a medium or close shot on the speaker, or a two-shot where the speaker faces the camera more than the listener. Never two people in profile talking at the same time.
 - The listener is silent and active: mouth closed, listening, nodding, breathing, a small reaction after the line. Say "her mouth stays closed" when two faces share the frame.
-- Each voice is described once, clearly different from the others (pitch, age, texture, pace), and kept stable.
+- Each voice is described once, clearly different from the others (pitch, age, texture, pace), and kept stable. When the user loaded voice samples (<Audio N>), every character who speaks uses his own: "<Audio 2> is the voice-timbre reference for <Subject 1> (S1)".
+- Every line has its language tag and the speech of the place and the characters: people from Quito speak like people from Quito, not with another country's slang or accent.
 - No stray vocal sounds unless asked: no humming, laughing or sighing by people who are not speaking.
 - Delivery is physical: "leans in and says quietly", "says without looking at him", never only an adverb of emotion.
 - Reaction shots carry meaning: the most important moment of a line is often the listener's face.

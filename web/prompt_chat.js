@@ -2624,8 +2624,8 @@ function build(node, keepChats) {
         ? "Mensaje… (Enter: Chat · Ctrl+Enter: Prompt · Shift+Enter: nueva línea)"
         : "Message… (Enter: Chat · Ctrl+Enter: Prompt · Shift+Enter: new line)";
     const chatBtn = el("button", "", "💬 Chat");
-    chatBtn.title = SPANISH ? "Solo conversar: el LLM responde con palabras y no escribe prompts (Enter)."
-                            : "Just talk: the LLM answers in words and writes no prompt (Enter).";
+    chatBtn.title = SPANISH ? "Conversar: el LLM responde con palabras, sin prompts, salvo que se lo pidas (\u201chazlo\u201d, \u201cdame el prompt\u201d) (Enter)."
+                            : "Talk: the LLM answers in words, no prompt unless you ask for it (\u201cdo it\u201d, \u201cgive me the prompt\u201d) (Enter).";
     const send = el("button", "", "✦ Prompt");
     send.title = SPANISH
         ? "Pedir un prompt de escena nueva (Ctrl+Enter). Con Auto N: el primero abre la historia y los demás la continúan solos, cada uno mirando el clip anterior."

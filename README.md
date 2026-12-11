@@ -117,7 +117,8 @@ video and the LLM is told the scene length.
 ### Three ways to send
 
 - **💬 Chat** (Enter): just talk. The LLM answers in words and writes no
-  prompt; one it writes anyway is dropped.
+  prompt unless you ask for it in words ("do it", "give me the prompt");
+  a prompt it writes is always kept.
 - **✦ Prompt** (Ctrl+Enter): asks for a prompt of a new scene.
 - **🎞 Continue** (shown when SimpleH3Chain is installed): asks for the next
   clip's prompt, carrying on the newest Clip Bin clip without a cut. It sends

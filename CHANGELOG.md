@@ -26,6 +26,15 @@
 - Image viewer: 🔍 on references and the browser, click on chat thumbnails.
 - ✎ renames a chat: the name shows in Previous chats, goes with exports and
   imports, and names the exported file.
+- Director's Craft: every movement says its direction on screen (toward or
+  away from the camera, left or right); no "they talk" without the exact
+  words (silence is written); voice samples are used for the characters who
+  speak; lines carry their language tag and the local speech; one turn of the
+  story per clip.
+- 💬 Chat keeps a prompt the LLM writes when you ask for it in words; ✦ Prompt
+  and 🎞 Continuar write without asking for confirmation.
+- OpenRouter models that require reasoning (e.g. Claude Opus 5.5) get it at
+  low effort instead of failing.
 - Fewer outputs: Director Chat gives `edit_prompt`, `continuous_scene_count`,
   `continue` and `references` (one cable); the new node **Director Chat —
   References** opens it into the pictures, audio, videos, the videos' sounds

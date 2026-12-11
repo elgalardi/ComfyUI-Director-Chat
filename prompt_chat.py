@@ -190,12 +190,15 @@ FRESH_START = (" This is a fresh start, not a continuation: whatever happened in
 
 
 MODE_NOTES = {  # what the user asked for with the button they pressed (told with that message only)
-    "chat": "CHAT ONLY: the user wants to talk, not a prompt. Answer in words; write NO prompt in this turn "
-            "(leave the prompts empty), even if a prompt seems useful: offer it in words instead.",
+    "chat": "CHAT: the user wants to talk. Answer in words and write no prompt, unless this message clearly asks for "
+            "the prompt now (\"do it\", \"give me the prompt\", \"hazlo\", \"dale\"): then write it in this turn. "
+            "Never say a prompt is here when you wrote none.",
     "prompt": "PROMPT: write at least one finished prompt in this turn: a NEW scene, not a continuation of the last "
-              "clip, unless the user's words say otherwise." + FRESH_START,
+              "clip, unless the user's words say otherwise. Do not ask for permission or confirmation: write it."
+              + FRESH_START,
     "continue": "CONTINUE: write at least one finished prompt in this turn for the next clip, continuing the last "
-                "clip without a cut from its last frame (shown above), unless the user's words say otherwise.",
+                "clip without a cut from its last frame (shown above), unless the user's words say otherwise. Do not "
+                "ask for permission or confirmation: write it.",
 }
 
 
@@ -1920,9 +1923,7 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
                 said, prompts = ask(False)
             said = video_note + said
             asked = next((m for m in reversed(session["messages"]) if m["role"] == "user"), {})
-            if asked.get("mode") == "chat" and prompts:  # Chat: only words, whatever the LLM wrote
-                said = said or "(…)"
-                prompts = []
+            # Chat: words, but a prompt the LLM wrote anyway (asked for in words) is kept: it cost a call.
             message = {"role": "assistant", "text": said, "prompts": prompts}
             plan = (settings.get("script") or {}).get("clips") or []
             first = (extras.get("clips") or [0])[0] if prompts else 0
