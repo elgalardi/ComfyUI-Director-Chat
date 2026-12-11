@@ -123,7 +123,8 @@ video and the LLM is told the scene length.
   prompt unless you ask for it in words ("do it", "give me the prompt");
   a prompt it writes is always kept.
 - Under each reply a small line says whether the LLM reasoned, the tokens
-  sent → received and, when the provider reports it (OpenRouter), the cost.
+  sent → received and, when the provider reports it (OpenRouter), the cost
+  (see Tokens and cost).
 - **✦ Prompt** (Ctrl+Enter): asks for a prompt of a new scene.
 - **🎞 Continue** (shown when SimpleH3Chain is installed): asks for the next
   clip's prompt, carrying on the newest Clip Bin clip without a cut. It sends
@@ -229,6 +230,45 @@ Reasoning (Settings, off by default) lets the LLM think first, with at least 800
 tokens of room. API and Ollama providers answer in JSON; H3 LLM from CLIP
 answers in plain text.
 
+### Tokens and cost
+
+Under each reply a small grey line tells you what that answer cost, for any
+provider:
+
+```
+🧠 reasoned · 1,850 tokens · 24,300 → 4,100 tokens · $0.061
+no reasoning · 8,014 → 1,281 tokens
+```
+
+- **🧠 reasoned / no reasoning**: whether the LLM thought before answering.
+  Some models always think, even with Reasoning off in Settings; this line is
+  how you know. The number after it is how many tokens the thinking took.
+- **First number (sent)**: everything the node sent to the LLM for this one
+  answer: the system prompt, Director's Craft, Adult detail when on, the
+  notes about your references, the pictures (each one counts as a few hundred
+  tokens) and **the whole conversation so far**. The LLM has no memory of its
+  own: it reads the whole chat again every time.
+- **Second number (received)**: what the LLM wrote: its reply and the prompt,
+  plus the thinking when it reasoned.
+- **$**: the price of this answer, shown only when the provider reports it
+  (OpenRouter does; Venice and local models show tokens only). Local models
+  (Ollama, CLIP, Qwen local) cost nothing.
+
+To keep it cheap:
+
+- **Start a New chat for each new story.** The sent number grows with every
+  message, because the whole chat goes again each time: a long chat can send
+  30,000 tokens or more per answer. Your references stay; only the
+  conversation starts over.
+- **Received tokens cost more**: most providers charge 3 to 5 times more for
+  each token the LLM writes than for each one it reads, and thinking counts as
+  written. Leave Reasoning off unless the prompts need it.
+- **Pictures you no longer need** still go with every message: remove them
+  from the references.
+- To estimate a price yourself: (sent × input price + received × output
+  price) ÷ 1,000,000, with the model's prices per million tokens from its
+  provider's page.
+
 ### Outputs
 
 Director Chat keeps four: the chosen prompt (`edit_prompt`),
@@ -239,7 +279,8 @@ cable into `picture_1…picture_9`, `audio_1…audio_3`, `video_1`, `video_2`,
 `video_audio_1`, `video_audio_2` (empty slots give nothing), and the
 diagnostics `validation`, `usage_stats`, `debug_request` and `raw_response`
 (the conversation as text). The outputs named in the sections above are the
-ones of that node.
+ones of that node. Director Chat (Simple) keeps two: `edit_prompt` and
+`references`.
 
 ## Install / update
 
