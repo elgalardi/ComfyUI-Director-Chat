@@ -642,7 +642,28 @@ class OpenRouterConnection:
             raise ValueError("Set the API key in H3 OpenRouter Model or OPENROUTER_API_KEY.")
         request = dict(payload)
         request["model"] = self.model
-        return _openrouter_request(key, request, int(self.timeout_seconds))
+        if getattr(self, "_reasoning_required", False):
+            request = _with_required_reasoning(request)
+        try:
+            return _openrouter_request(key, request, int(self.timeout_seconds))
+        except RuntimeError as error:
+            if "reasoning is mandatory" not in str(error).lower() or (request.get("reasoning") or {}).get("enabled"):
+                raise
+        # Some models (e.g. recent Claude Opus) refuse requests with reasoning off: think briefly instead.
+        self._reasoning_required = True
+        return _openrouter_request(key, _with_required_reasoning(request), int(self.timeout_seconds))
+
+
+def _with_required_reasoning(request):
+    """The request with reasoning on (low effort) and room for it: reasoning tokens count in max_tokens."""
+    request = dict(request)
+    reasoning = dict(request.get("reasoning") or {})
+    if not reasoning.get("enabled"):
+        reasoning = {"enabled": True, "effort": "low"}
+    request["reasoning"] = reasoning
+    if isinstance(request.get("max_tokens"), int):
+        request["max_tokens"] = max(request["max_tokens"], 8000)
+    return request
 
 
 class H3OpenRouterModel(io.ComfyNode):
