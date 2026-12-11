@@ -256,6 +256,21 @@ no reasoning · 8,014 → 1,281 tokens
 
 To keep it cheap:
 
+- **🧹 Close stage** (next to New chat): when one part of the story is done
+  (say six scenes in one place) and you change place, characters or
+  direction, press it. From then on the LLM gets the earlier prompts as one
+  line each instead of rereading them in full, and keeps the conversation
+  (your tastes, decisions, characters) as context; it is also told that a new
+  stage begins, so it does not carry over the old place, outfits or state. A
+  dashed line marks the cut. You still see the old prompts (dimmed, click to
+  open) and can Use them. Close as many stages as you like.
+- **Saver mode** (Settings): the same, automatically: earlier prompts go as one
+  line, only the last 2 replies' prompts in full; a clip's frames go once and
+  then only its last frame; reference videos send 3 frames instead of 6.
+- **Prompt caching** works on its own: most providers bill the repeated start
+  of a request (system prompt, references, earlier messages) much cheaper; the
+  node marks it for Claude and Gemini, which need it. The usage line then
+  shows how much came from the cache.
 - **Start a New chat for each new story.** The sent number grows with every
   message, because the whole chat goes again each time: a long chat can send
   30,000 tokens or more per answer. Your references stay; only the

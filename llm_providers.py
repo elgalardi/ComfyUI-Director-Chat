@@ -643,6 +643,7 @@ class OpenRouterConnection:
         request = dict(payload)
         request["model"] = self.model
         request.setdefault("usage", {"include": True})  # the answer then says what the call cost
+        request = _with_cache_marks(request)
         if getattr(self, "_reasoning_required", False):
             request = _with_required_reasoning(request)
         try:
@@ -653,6 +654,30 @@ class OpenRouterConnection:
         # Some models (e.g. recent Claude Opus) refuse requests with reasoning off: think briefly instead.
         self._reasoning_required = True
         return _openrouter_request(key, _with_required_reasoning(request), int(self.timeout_seconds))
+
+
+CACHE_MARKED = ("anthropic/", "google/")  # models that cache only the parts marked with cache_control
+
+
+def _with_cache_marks(request):
+    """Prompt caching: providers bill a repeated start of a request much cheaper. Most do it alone; Claude and Gemini
+    need breakpoints: after the system prompt, after the first message (the references) and before the newest one."""
+    model = str(request.get("model") or "")
+    messages = request.get("messages")
+    if not model.startswith(CACHE_MARKED) or not isinstance(messages, list) or not messages:
+        return request
+    marked = [dict(message) for message in messages]
+    firsts = [i for i, m in enumerate(marked) if m.get("role") == "user"][:1]
+    for index in sorted({0, *firsts, len(marked) - 2} - {len(marked) - 1}):
+        if index < 0:
+            continue
+        content = marked[index].get("content")
+        parts = [{"type": "text", "text": content}] if isinstance(content, str) else [dict(p) for p in content or []]
+        if not parts:
+            continue
+        parts[-1]["cache_control"] = {"type": "ephemeral"}
+        marked[index]["content"] = parts
+    return dict(request, messages=marked)
 
 
 def _with_required_reasoning(request):

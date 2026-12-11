@@ -24,6 +24,10 @@ const STYLE = `
 .h3chat-usage{margin-top:4px;font-size:10px;opacity:.55}
 .h3chat-card{margin-top:6px;border:1px solid #5a7;border-radius:6px;overflow:hidden}
 .h3chat-card.chosen{border-color:#7fd38f;box-shadow:0 0 0 1px #7fd38f}
+.h3chat-card.closed{opacity:.55}
+.h3chat-card.closed .h3chat-card-text{max-height:2.6em;overflow:hidden;cursor:pointer}
+.h3chat-card.closed.open .h3chat-card-text{max-height:220px;overflow-y:auto}
+.h3chat-stage{align-self:stretch;text-align:center;font-size:10px;opacity:.6;border-top:1px dashed #777;padding-top:2px;margin:4px 0}
 .h3chat-card-text{padding:6px 8px;white-space:pre-wrap;outline:none;max-height:220px;overflow-y:auto;
   background:rgba(0,0,0,.18)}
 .h3chat-card-bar{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 6px;
@@ -376,6 +380,7 @@ async function post(node, action, text = "", images = undefined, extra = {}) {
     const system = widget(node, "system_prompt")?.value;
     const systemPreset = widget(node, "system_preset")?.value;
     const reasoning = widget(node, "reasoning")?.value;
+    const saver = widget(node, "saver")?.value;
     const directorCraft = widget(node, "director_craft")?.value;
     const sendVideo = widget(node, "send_video")?.value;
     const adultDetail = widget(node, "adult_detail")?.value;
@@ -386,7 +391,7 @@ async function post(node, action, text = "", images = undefined, extra = {}) {
     try {
         const r = await api.fetchApi("/directorchat/action", {
             method: "POST", headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({node: node.h3chat.execId, action, text, system, system_preset: systemPreset, director_craft: directorCraft, adult_detail: adultDetail, send_video: sendVideo, reasoning, images, references, script,
+            body: JSON.stringify({node: node.h3chat.execId, action, text, system, system_preset: systemPreset, director_craft: directorCraft, adult_detail: adultDetail, send_video: sendVideo, reasoning, saver, images, references, script,
                                   audio_refs: audioRefs, video_refs: videoRefs, ...extra}),
         });
         const data = await r.json();
@@ -442,7 +447,10 @@ function usageLine(usage) {
     const parts = [usage.reasoned
         ? "🧠 " + say("razonó", "reasoned") + (usage.reasoning ? ` · ${n(usage.reasoning)} tokens` : "")
         : say("sin razonamiento", "no reasoning")];
-    if (usage.in != null || usage.out != null) parts.push(`${n(usage.in ?? 0)} → ${n(usage.out ?? 0)} tokens`);
+    if (usage.in != null || usage.out != null) {
+        parts.push(`${n(usage.in ?? 0)}` + (usage.cached ? ` (${n(usage.cached)} ${say("en caché", "cached")})` : "")
+                   + ` → ${n(usage.out ?? 0)} tokens`);
+    }
     if (usage.cost != null) parts.push("$" + (usage.cost < 0.01 ? Number(usage.cost).toFixed(4) : Number(usage.cost).toFixed(3)));
     const line = el("div", "h3chat-usage", parts.join(" · "));
     line.title = say("Lo que costó esta respuesta: tokens enviados → recibidos (los de razonamiento van incluidos en los "
@@ -493,8 +501,13 @@ function render(node) {
         }
         if (message.text) bubble.appendChild(el("div", "", message.error ? `⚠ ${message.text}` : message.text));
         (message.prompts || []).forEach((prompt, index) => {
-            const card = el("div", "h3chat-card" + (prompt === state.chosen ? " chosen" : ""));
+            const card = el("div", "h3chat-card" + (prompt === state.chosen ? " chosen" : "") + (message.closed ? " closed" : ""));
             const body = el("div", "h3chat-card-text", prompt);
+            if (message.closed) {  // a closed stage (🧹): folded and dimmed; the LLM gets it as one line
+                card.title = say("Etapa cerrada: el LLM recibe este prompt en una sola línea. Clic en el texto para abrirlo; Usar sigue funcionando.",
+                                 "Closed stage: the LLM gets this prompt as one line. Click the text to open it; Use still works.");
+                body.addEventListener("click", () => card.classList.add("open"), {once: true});
+            }
             body.contentEditable = "true";
             body.title = "You can edit the prompt before using it.";
             const bar = el("div", "h3chat-card-bar");
@@ -518,6 +531,7 @@ function render(node) {
         });
         if (message.usage) bubble.appendChild(usageLine(message.usage));
         ui.log.appendChild(bubble);
+        if (message.stage_end) ui.log.appendChild(el("div", "h3chat-stage", say("── etapa cerrada ──", "── stage closed ──")));
     });
     if (atBottom || ui.forceBottom) ui.log.scrollTop = ui.log.scrollHeight;
     ui.forceBottom = false;
@@ -836,6 +850,25 @@ async function swapChat(node, next, archive) {
     if (waiting) await post(node, "replace", JSON.stringify({messages: next.messages, chosen: next.chosen || ""}));
 }
 
+// 🧹 Close stage: the prompts so far reach the LLM as one line each; the conversation stays as context
+async function closeStage(node) {
+    const ui = node.h3chat;
+    if (ui.status === "thinking") return;
+    const state = readState(node);
+    const open = state.messages.filter(m => m.role === "assistant" && m.prompts?.length && !m.closed);
+    if (!open.length) {
+        setStatus(node, ui.status, say("🧹 no hay prompts nuevos que cerrar", "🧹 no new prompts to close"));
+        return;
+    }
+    open.forEach(m => { m.closed = true; });
+    state.messages[state.messages.length - 1].stage_end = true;  // the divider, and a new stage after it
+    writeState(node, state);
+    ui.forceBottom = true;
+    render(node);
+    if (ui.status === "waiting") await post(node, "replace", JSON.stringify({messages: state.messages, chosen: state.chosen || ""}));
+    setStatus(node, ui.status, say(`🧹 etapa cerrada: ${open.length} respuesta(s) con prompts`, `🧹 stage closed: ${open.length} reply(ies) with prompts`));
+}
+
 function newChat(node) {
     const ui = node.h3chat;
     if (ui.status === "thinking") return;
@@ -862,7 +895,7 @@ function openSaved(node, index) {
 // ---- Export / import: the whole chat as a .json file, to load it again in any workflow ----
 const EXPORT_FORMAT = "h3_prompt_chat";
 const EXPORT_SETTINGS = ["system_preset", "system_prompt", "references", "reasoning", "max_tokens", "director_craft",
-                         "adult_detail", "send_video", "audio_refs", "video_refs"];
+                         "adult_detail", "send_video", "audio_refs", "video_refs", "saver"];
 
 function exportChat(node) {
     const state = readState(node);
@@ -927,7 +960,7 @@ async function importChat(node, file) {
 const AUTO_MAX = 20;  // as in prompt_chat.py
 const SCRIPT_TAB = false;  // the Script tab (script, ▶ Clip, auto mode) is switched off for now
 const FULL_HIDDEN = ["system_prompt", "wait_for_chat", "max_tokens", "reasoning", "skill", "references", "script",
-                     "system_preset", "director_craft", "adult_detail", "send_video", "audio_refs", "video_refs"];
+                     "system_preset", "director_craft", "adult_detail", "send_video", "audio_refs", "video_refs", "saver"];
 const MAX_REFS = 9;
 const MAX_AUDIOS = 3;  // MiniMax H3 Reference to Video: ref_audio_1..3 (<Audio 1..3>)
 const AUDIO_EXT = /\.(wav|mp3|flac|ogg|m4a|opus|aac)$/i;
@@ -2032,6 +2065,7 @@ function syncTools(node) {
     if (ui.craftEl) ui.craftEl.checked = widget(node, "director_craft")?.value !== false;
     if (ui.videoEl) ui.videoEl.checked = !!widget(node, "send_video")?.value;
     if (ui.adultEl) ui.adultEl.checked = !!widget(node, "adult_detail")?.value;
+    if (ui.saverEl) ui.saverEl.checked = !!widget(node, "saver")?.value;
     if (document.activeElement !== ui.tokensEl) ui.tokensEl.value = widget(node, "max_tokens")?.value ?? 2000;
 }
 
@@ -2471,6 +2505,9 @@ function buildFull(node, root, parts) {
     const reasoningEl = option("reasoning", say("Razonamiento", "Reasoning"),
         say("El LLM piensa antes de responder: más lento y más tokens, a menudo mejores prompts.",
             "The LLM thinks before answering: slower and more tokens, often better prompts."), false);
+    const saverEl = option("saver", say("Modo ahorro", "Saver mode"),
+        say("Chats largos más baratos: los prompts antiguos le llegan al LLM en una línea (los de las 2 últimas respuestas completos), los fotogramas de un clip van una vez y luego solo su último frame, y cada video de referencia manda 3 fotogramas en vez de 6. Tú sigues viendo todo igual. Para cortar a mano usa 🧹.",
+            "Cheaper long chats: earlier prompts reach the LLM as one line (the last 2 replies in full), a clip's frames go once and then only its last frame, and each reference video sends 3 frames instead of 6. You still see everything. To cut by hand use 🧹."), false);
     const waitEl = option("wait_for_chat", say("Esperar al chat", "Wait for the chat"),
         say("El workflow se detiene en el chat hasta que eliges un prompt. Apagado: usa el último prompt elegido sin esperar (para encolar varias ejecuciones).",
             "The workflow stops at the chat until you pick a prompt. Off: the last chosen prompt goes on without waiting (to queue several runs)."), true);
@@ -2520,7 +2557,7 @@ function buildFull(node, root, parts) {
     ui.showTab = show;
     systemEl.addEventListener("wheel", e => e.stopPropagation(), {passive: true});
     root.append(tabs, chatPane, scriptPane, systemPane, settingsPane);
-    Object.assign(ui, {reasoningEl, refBar, refsEl, videosEl, audiosEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl, adultEl});
+    Object.assign(ui, {reasoningEl, saverEl, refBar, refsEl, videosEl, audiosEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl, adultEl});
 }
 
 function build(node, keepChats, bin = true) {
@@ -2631,8 +2668,12 @@ function build(node, keepChats, bin = true) {
         input.focus();
         input.select();
     };
+    const stage = el("button", "quiet", "🧹");
+    stage.title = say("Cerrar etapa: desde aquí el LLM recibe los prompts anteriores en una sola línea (deja de releerlos completos), pero conserva la conversación como contexto. Para cambiar de lugar, personajes o rumbo sin empezar un chat nuevo. Tú los sigues viendo y puedes usarlos.",
+                      "Close stage: from here the LLM gets the earlier prompts as one line each (it stops rereading them in full) but keeps the conversation as context. To change place, characters or direction without a new chat. You still see them and can use them.");
+    stage.onclick = () => closeStage(node);
     if (keepChats) {
-        top.append(saved, rename, fresh, purge, exportButton, importButton, importFile);
+        top.append(saved, rename, fresh, stage, purge, exportButton, importButton, importFile);
     } else {
         fresh.title = "Erase this chat and start an empty one (asks once).";
         fresh.style.flex = "1";

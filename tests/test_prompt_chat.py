@@ -187,6 +187,53 @@ class PromptChatTests(unittest.TestCase):
                    settings={"system": "SYS", "video": True})
         self.assertNotIn("video_url", json.dumps(llm.payloads[0]))
 
+    def test_close_stage_and_saver_mode(self):
+        long = "subject_definitions:\n" + "word " * 300
+        messages = [{"role": "user", "text": "a"}, {"role": "assistant", "text": "one", "prompts": [long + "ONE"]},
+                    {"role": "user", "text": "b"}, {"role": "assistant", "text": "two", "prompts": [long + "TWO"]},
+                    {"role": "user", "text": "c"}, {"role": "assistant", "text": "three", "prompts": [long + "THREE"]},
+                    {"role": "user", "text": "d"}]
+
+        def sent(msgs, saver=False):
+            llm = FakeLLM([json.dumps({"reply": "ok", "prompts": []})])
+            chat.answer(llm, "S", msgs, [], 500, saver=saver)
+            return llm.payloads[0]["messages"]
+        full = json.dumps(sent(messages))
+        self.assertIn("ONE", full)
+        saver = sent(messages, saver=True)
+        self.assertNotIn("ONE", json.dumps(saver))  # the oldest reply goes as one line
+        self.assertIn("earlier prompt 1, not repeated: word word", saver[2]["content"])
+        self.assertIn("TWO", json.dumps(saver))
+        self.assertIn("THREE", json.dumps(saver))
+        # 🧹: closed replies go as one line; the next user message opens a new stage
+        closed = [dict(m) for m in messages]
+        for m in closed[:4]:
+            if m["role"] == "assistant":
+                m["closed"] = True
+        closed[3]["stage_end"] = True
+        out = sent(closed)
+        self.assertNotIn("TWO", json.dumps(out))
+        self.assertIn("THREE", json.dumps(out))
+        self.assertTrue(out[5]["content"].startswith("[NEW STAGE"))
+        self.assertNotIn("NEW STAGE", out[3]["content"])
+        state = chat._state(json.dumps({"messages": closed}))
+        self.assertTrue(state["messages"][1]["closed"] and state["messages"][3]["stage_end"])
+        # cache marks for Claude and Gemini only
+        from importlib import import_module
+        sd = import_module(chat.__package__ + ".llm_providers") if chat.__package__ else None
+        if sd:
+            req = {"model": "anthropic/claude-opus-5.5", "messages": [{"role": "system", "content": "S"},
+                   {"role": "user", "content": "u1"}, {"role": "assistant", "content": "a1"},
+                   {"role": "user", "content": "u2"}]}
+            marked = sd._with_cache_marks(req)["messages"]
+            self.assertEqual(marked[0]["content"][-1]["cache_control"], {"type": "ephemeral"})
+            self.assertEqual(marked[2]["content"][-1]["cache_control"], {"type": "ephemeral"})
+            self.assertEqual(marked[3]["content"], "u2")  # the newest message is not marked
+            self.assertIs(sd._with_cache_marks(dict(req, model="x-ai/grok-4.7"))["messages"], req["messages"])
+        info = chat.usage_info({"choices": [{"message": {"content": "x"}}], "usage": {
+            "prompt_tokens": 100, "completion_tokens": 5, "prompt_tokens_details": {"cached_tokens": 80}}})
+        self.assertEqual(info["cached"], 80)
+
     def test_simple_auto_carries_the_story_without_the_clips(self):
         settings = {"system": "SYS", "seconds": 10.0}
         opening = {"step": 1, "total": 3, "review": False, "retry": 0, "bin": "", "clip": "", "fresh": True}
@@ -477,10 +524,10 @@ class PromptChatTests(unittest.TestCase):
     def test_skill_input_only_on_the_full_chat(self):
         full = [i.id for i in chat.DirectorChat.define_schema().inputs]
         simple = [i.id for i in chat.DirectorChatSimple.define_schema().inputs]
-        self.assertEqual(full[-9:], ["skill", "references", "script", "system_preset", "director_craft", "adult_detail", "send_video", "audio_refs", "video_refs"])
+        self.assertEqual(full[-10:], ["skill", "references", "script", "system_preset", "director_craft", "adult_detail", "send_video", "audio_refs", "video_refs", "saver"])
         self.assertNotIn("reference_images", full)  # the full chat has its own pictures
-        self.assertEqual(simple[-8:], ["skill", "references", "script", "system_preset", "director_craft",
-                                       "adult_detail", "audio_refs", "video_refs"])  # Simple: same chat, no Clip Bin
+        self.assertEqual(simple[-9:], ["skill", "references", "script", "system_preset", "director_craft",
+                                       "adult_detail", "audio_refs", "video_refs", "saver"])  # Simple: same chat, no Clip Bin
         outputs = [o.id for o in chat.DirectorChat.define_schema().outputs]
         self.assertEqual(outputs, ["edit_prompt", "continuous_scene_count", "continue", "references"])
         opened = [o.id for o in chat.DirectorChatReferences.define_schema().outputs]
@@ -862,7 +909,7 @@ class PromptChatTests(unittest.TestCase):
             inputs = [i.id for i in cls.define_schema().inputs]
             tail = ["system_preset", "director_craft", "adult_detail"] + (["send_video"] if cls.BIN else [])
             if cls.SKILLS:
-                tail += ["audio_refs", "video_refs"]
+                tail += ["audio_refs", "video_refs", "saver"]
             self.assertEqual(inputs[-len(tail):], tail)  # last: saved workflows keep their values
 
     def test_auto_plain_markers(self):

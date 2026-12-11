@@ -659,6 +659,8 @@ def _state(text):
                     message["plan"] = [str(part)[:400] for part in item["plan"]]  # an Auto run's split per clip
                 if clean_usage(item.get("usage")):
                     message["usage"] = clean_usage(item["usage"])
+                if item.get("closed"):
+                    message["closed"] = True  # its prompts belong to a closed stage (🧹)
             else:
                 if item.get("note"):
                     message["note"] = str(item["note"])  # told to the LLM, not shown in the chat
@@ -672,6 +674,8 @@ def _state(text):
                         message["frames"] = frames
                 if item.get("auto"):
                     message["auto"] = True
+            if item.get("stage_end"):
+                message["stage_end"] = True  # 🧹: a stage of the chat closes after this message
             messages.append(message)
     seen = [str(h) for h in data.get("seen") or [] if isinstance(h, str)]
     used = data.get("used") if isinstance(data.get("used"), dict) else None
@@ -1405,8 +1409,9 @@ def video_frame_urls(ref, root=None, count=VIDEO_LLM_FRAMES):
     return frames
 
 
-def video_content(videos, root=None):
-    """The reference videos as the LLM sees them: frames of each <Video N>, with their time."""
+def video_content(videos, root=None, count=None):
+    """The reference videos as the LLM sees them: frames of each <Video N>, with their time (count: fewer frames,
+    for the saver mode)."""
     content = []
     tags = video_sound_tags(videos, root)
     for number, ref in enumerate(videos or [], 1):
@@ -1414,7 +1419,7 @@ def video_content(videos, root=None):
         start, end = video_span(ref, info.get("seconds"))
         label = f"<Video {number}>" + (f" ({ref['label']})" if ref.get("label") else "")
         try:
-            frames = video_frame_urls(ref, root)
+            frames = video_frame_urls(ref, root, count) if count else video_frame_urls(ref, root)
         except Exception:  # noqa: BLE001
             frames = []
         if not frames:
@@ -1773,7 +1778,9 @@ def usage_info(result):
                 return value
         return None
     details = usage.get("completion_tokens_details") if isinstance(usage.get("completion_tokens_details"), dict) else {}
+    sent = usage.get("prompt_tokens_details") if isinstance(usage.get("prompt_tokens_details"), dict) else {}
     info = {"in": number(usage.get("prompt_tokens"), usage.get("input_tokens")),
+            "cached": number(sent.get("cached_tokens"), usage.get("cache_read_input_tokens")) or None,
             "out": number(usage.get("completion_tokens"), usage.get("output_tokens")),
             "reasoning": number(details.get("reasoning_tokens"), usage.get("reasoning_tokens")),
             "cost": number(usage.get("cost"))}
@@ -1787,15 +1794,40 @@ def clean_usage(usage):
     """A saved message's usage, kept only as plain numbers."""
     if not isinstance(usage, dict):
         return None
-    out = {key: usage[key] for key in ("in", "out", "reasoning", "cost")
+    out = {key: usage[key] for key in ("in", "cached", "out", "reasoning", "cost")
            if isinstance(usage.get(key), (int, float)) and not isinstance(usage.get(key), bool) and usage[key] >= 0}
     out["reasoned"] = bool(usage.get("reasoned"))
     return out
 
 
+SAVER_KEEP = 2  # saver mode: the prompts of the last 2 replies go in full, older ones as one line each
+SAVER_VIDEO_FRAMES = 3  # and 3 frames per reference video instead of 6
+NEW_STAGE = ("NEW STAGE: the user closed the earlier part of this chat; its prompts are only listed above, one line "
+             "each. What comes now is a new stage: do not carry over the place, outfits, positions or state of the "
+             "earlier prompts unless the user's words ask for it. The conversation above still tells you the user's "
+             "tastes, decisions and characters.")
+
+
+def prompt_line(prompt, limit=160):
+    """An earlier prompt in one line, for a closed stage or the saver mode."""
+    text = " ".join(str(prompt or "").split())
+    text = re.sub(r"^(subject_definitions|integrated_multimodal_description)\s*:\s*", "", text, flags=re.I)
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "…"
+
+
+def short_prompts(messages, saver=False):
+    """Indexes of the replies whose prompts go to the LLM as one line: those before a closed stage (🧹) and, in the
+    saver mode, all but the last SAVER_KEEP replies with prompts."""
+    with_prompts = [i for i, m in enumerate(messages) if m["role"] == "assistant" and m.get("prompts")]
+    short = {i for i in with_prompts if messages[i].get("closed")}
+    if saver:
+        short |= set(with_prompts[:-SAVER_KEEP])
+    return short
+
+
 def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7, seconds=10.0, reasoning=False,
            auto_pictures=False, continuation=False, script=None, extras=None, auto=False, video=False,
-           audios=None, videos=None, videos_content=None):
+           audios=None, videos=None, videos_content=None, saver=False):
     """One LLM turn over the whole conversation. Returns (reply, prompts). With script (the full chat) the LLM also
     numbers its prompts by script clip and may give a new script or breakdown: they go into extras."""
     from . import llm_providers as sd
@@ -1835,11 +1867,16 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
     latest_frames = with_frames[-1] if with_frames else -1  # older clip frames are only mentioned
     attachment = 0
     last_user = max((i for i, m in enumerate(messages) if m["role"] == "user"), default=-1)
+    short = short_prompts(messages, saver)
+    stage_starts = {next((j for j in range(i + 1, len(messages)) if messages[j]["role"] == "user"), None)
+                    for i, m in enumerate(messages) if m.get("stage_end")}
     for index, message in enumerate(messages):
         if message.get("error"):
             continue
         if message["role"] == "user":
             said = f"[{message['note']}]\n\n{message['text']}" if message.get("note") else message["text"]
+            if index in stage_starts:
+                said = f"[{NEW_STAGE}]\n\n{said}"
             if index == last_user and message.get("mode") in MODE_NOTES:  # the button pressed, for this turn
                 said = f"[{MODE_NOTES[message['mode']]}]\n\n{said}"
             parts = (list(pictures_content or []) + list(videos_content or [])) if first_user else []
@@ -1856,6 +1893,8 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
                              "starts exactly here" if at == len(images) - 1 else
                              f"<Attachment {attachment}>: frame of the last clip at {when:g}s")
                 visible = index in shown and (at < first_frame or index == latest_frames)
+                if saver and at >= first_frame and index != last_user and at != len(images) - 1:
+                    visible = False  # saver: a clip's frames go once, then only its last frame
                 url = attachment_url(image["name"]) if visible else None
                 if url:
                     parts += [{"type": "text", "text": label + ":"}, {"type": "image_url", "image_url": {"url": url}}]
@@ -1879,6 +1918,11 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
             first_user = False
         else:
             prompts = message.get("prompts") or []
+            if index in short and prompts:  # a closed stage or the saver mode: the prompt in one line
+                listed = "\n".join(f"[earlier prompt {n}, not repeated: {prompt_line(p)}]"
+                                    for n, p in enumerate(prompts, 1))
+                message = dict(message, text=(message.get("text", "") + "\n" + listed).strip(), prompts=[])
+                prompts = []
             clips = list(message.get("clips") or []) + [0] * len(prompts)
             changed = "(the script and its clips written here are now the SCRIPT and CLIP PLAN above)"
             if plain and script is not None:
@@ -2007,7 +2051,9 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
             session["seen"] = keys
             content = reference_content(refs)
             session["pictures"] = len(refs)
-        videos_content = video_content(settings.get("videos")) if settings.get("videos") else None
+        videos_content = (video_content(settings.get("videos"),
+                                        count=SAVER_VIDEO_FRAMES if settings.get("saver") else None)
+                          if settings.get("videos") else None)
         try:
             extras = {}
             video = bool(settings.get("video")) and takes_video(llm) and not session.get("video_off")
@@ -2016,7 +2062,8 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
                 seconds=settings.get("seconds"), reasoning=settings.get("reasoning", False),
                 auto_pictures=settings.get("auto_pictures", False), continuation=settings.get("continuation", False),
                 script=settings.get("script"), extras=extras, auto=auto, video=with_video,
-                audios=settings.get("audios"), videos=settings.get("videos"), videos_content=videos_content)
+                audios=settings.get("audios"), videos=settings.get("videos"), videos_content=videos_content,
+                saver=bool(settings.get("saver")))
             video_note = ""
             try:
                 said, prompts = ask(video)
@@ -2204,7 +2251,7 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
                 action, text, changes = session["inbox"].get(timeout=poll)
             except queue.Empty:
                 continue
-            settings.update({key: changes[key] for key in ("system", "reasoning", "video")
+            settings.update({key: changes[key] for key in ("system", "reasoning", "video", "saver")
                              if changes.get(key) is not None})
             if live and changes.get("references") is not None:
                 settings["references"] = clean_references(changes["references"])
@@ -2415,7 +2462,12 @@ class DirectorChat(io.ComfyNode):
             ] + ([io.Boolean.Input("send_video", default=False,
                                    tooltip="🎞 Continue and the Auto review also send the clip itself (480p, with "
                                            "sound) to LLMs that take video (e.g. Gemini on OpenRouter). If the LLM "
-                                           "does not take it, the frames are used.")] if cls.BIN else []) + audio_in,
+                                           "does not take it, the frames are used.")] if cls.BIN else []) + audio_in
+               + [io.Boolean.Input("saver", default=False,
+                                   tooltip="Saver mode: earlier prompts go to the LLM as one line each (the last "
+                                           "2 replies in full), a clip's frames go once and then only its last "
+                                           "frame, and reference videos send 3 frames instead of 6. Cheaper "
+                                           "long chats; the chat you see does not change.")],
             outputs=[io.String.Output("edit_prompt")]
                     + ([io.Int.Output("continuous_scene_count")] if cls.BIN else []) + continue_out
                     + [REFS.Output("references", tooltip="The pictures, audio and videos of the chat (and its "
@@ -2440,7 +2492,7 @@ class DirectorChat(io.ComfyNode):
     def execute(cls, llm=None, reference_images=None, seconds_per_scene=None, system_prompt=DEFAULT_SYSTEM_PROMPT,
                 wait_for_chat=True, reasoning=False, max_tokens=2000, chat_state="", skill=SKILL_NONE, references="",
                 script="", system_preset=SYSTEM_USER, director_craft=True, adult_detail=False, send_video=False,
-                audio_refs="", video_refs="", unique_id=None, **_ignored):
+                audio_refs="", video_refs="", saver=False, unique_id=None, **_ignored):
         state = _state(chat_state)
         refs = references_from(references) if cls.SKILLS else None
         audios = audios_from(audio_refs) if cls.SKILLS else None
@@ -2459,7 +2511,7 @@ class DirectorChat(io.ComfyNode):
         if llm is None:
             raise RuntimeError("Director Chat: connect an LLM model.")
         settings = {"system": resolve_system(system_preset, system_prompt, director_craft, adult_detail),
-                    "reasoning": bool(reasoning), "video": bool(send_video),
+                    "reasoning": bool(reasoning), "video": bool(send_video), "saver": bool(saver),
                     "auto_pictures": cls.SKILLS, "continuation": cls.SKILLS and cls.BIN,
                     "seconds": max(1.0, float(seconds_per_scene)) if seconds_per_scene else None}
         if cls.SKILLS:
@@ -2612,6 +2664,8 @@ def _register_routes():
             settings["reasoning"] = bool(data["reasoning"])
         if data.get("send_video") is not None:
             settings["video"] = bool(data["send_video"])
+        if data.get("saver") is not None:
+            settings["saver"] = bool(data["saver"])
         if isinstance(data.get("references"), list):
             settings["references"] = data["references"]
         if isinstance(data.get("audio_refs"), list):
