@@ -21,6 +21,7 @@ const STYLE = `
 .h3chat-msg.user{align-self:flex-end;background:#2f4f7a}
 .h3chat-msg.assistant{align-self:flex-start;background:var(--comfy-menu-bg,#333)}
 .h3chat-msg.error{background:#6b2a2a}
+.h3chat-usage{margin-top:4px;font-size:10px;opacity:.55}
 .h3chat-card{margin-top:6px;border:1px solid #5a7;border-radius:6px;overflow:hidden}
 .h3chat-card.chosen{border-color:#7fd38f;box-shadow:0 0 0 1px #7fd38f}
 .h3chat-card-text{padding:6px 8px;white-space:pre-wrap;outline:none;max-height:220px;overflow-y:auto;
@@ -435,6 +436,22 @@ function setStatus(node, status, note = "") {
     for (const b of ui.log.querySelectorAll("button.use")) b.disabled = busy;
 }
 
+// Under each reply: did the LLM reason, how many tokens, and the cost when the provider tells it (OpenRouter does).
+function usageLine(usage) {
+    const n = value => Number(value).toLocaleString();
+    const parts = [usage.reasoned
+        ? "🧠 " + say("razonó", "reasoned") + (usage.reasoning ? ` · ${n(usage.reasoning)} tokens` : "")
+        : say("sin razonamiento", "no reasoning")];
+    if (usage.in != null || usage.out != null) parts.push(`${n(usage.in ?? 0)} → ${n(usage.out ?? 0)} tokens`);
+    if (usage.cost != null) parts.push("$" + (usage.cost < 0.01 ? Number(usage.cost).toFixed(4) : Number(usage.cost).toFixed(3)));
+    const line = el("div", "h3chat-usage", parts.join(" · "));
+    line.title = say("Lo que costó esta respuesta: tokens enviados → recibidos (los de razonamiento van incluidos en los "
+                     + "recibidos). El costo solo aparece si el proveedor lo informa.",
+                     "What this reply cost: tokens sent → received (reasoning tokens are part of the received ones). "
+                     + "The cost shows only when the provider reports it.");
+    return line;
+}
+
 function render(node) {
     const ui = node.h3chat;
     const state = readState(node);
@@ -499,6 +516,7 @@ function render(node) {
             card.append(body, bar);
             bubble.appendChild(card);
         });
+        if (message.usage) bubble.appendChild(usageLine(message.usage));
         ui.log.appendChild(bubble);
     });
     if (atBottom || ui.forceBottom) ui.log.scrollTop = ui.log.scrollHeight;

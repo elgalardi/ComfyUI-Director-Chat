@@ -184,6 +184,27 @@ class PromptChatTests(unittest.TestCase):
                    settings={"system": "SYS", "video": True})
         self.assertNotIn("video_url", json.dumps(llm.payloads[0]))
 
+    def test_usage_under_each_reply(self):
+        # OpenRouter style: tokens, reasoning tokens and cost
+        info = chat.usage_info({"choices": [{"message": {"content": "x", "reasoning": "hmm"}}],
+                                "usage": {"prompt_tokens": 1200, "completion_tokens": 300, "cost": 0.0123,
+                                          "completion_tokens_details": {"reasoning_tokens": 180}}})
+        self.assertEqual(info, {"in": 1200, "out": 300, "reasoning": 180, "cost": 0.0123, "reasoned": True})
+        # Venice / any OpenAI-style API without cost or reasoning
+        self.assertEqual(chat.usage_info({"choices": [{"message": {"content": "x"}}],
+                                          "usage": {"prompt_tokens": 10, "completion_tokens": 5}}),
+                         {"in": 10, "out": 5, "reasoned": False})
+        # a <think> block in the text counts as reasoning
+        self.assertTrue(chat.usage_info({"choices": [{"message": {"content": "<think>a</think>{}"}}]})["reasoned"])
+        # the chat keeps it on the reply, and a saved chat keeps it too
+        llm = FakeLLM([json.dumps({"reply": "hi", "prompts": []})])
+        result = self.drive("50u", [("send", "hola", {"mode": "chat"}), ("use", "P")], llm=llm)
+        _, messages, _ = result["out"]
+        self.assertEqual(messages[1]["usage"], {"reasoned": False})
+        saved = chat._state(json.dumps({"messages": [{"role": "assistant", "text": "t", "usage":
+                                        {"in": 5, "out": 2, "cost": 0.001, "reasoned": True, "junk": "x"}}]}))
+        self.assertEqual(saved["messages"][0]["usage"], {"in": 5, "out": 2, "cost": 0.001, "reasoned": True})
+
     def test_chat_prompt_and_continue_buttons(self):
         # Chat: told to write no prompt unless asked in words; a prompt it writes anyway is kept (it cost a call)
         llm = FakeLLM([json.dumps({"reply": "Sure, here is one.", "prompts": ["ASKED"]})])

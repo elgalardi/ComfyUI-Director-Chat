@@ -642,6 +642,7 @@ class OpenRouterConnection:
             raise ValueError("Set the API key in H3 OpenRouter Model or OPENROUTER_API_KEY.")
         request = dict(payload)
         request["model"] = self.model
+        request.setdefault("usage", {"include": True})  # the answer then says what the call cost
         if getattr(self, "_reasoning_required", False):
             request = _with_required_reasoning(request)
         try:

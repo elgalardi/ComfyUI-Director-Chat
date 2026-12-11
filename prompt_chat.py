@@ -625,6 +625,8 @@ def _state(text):
                     message["error"] = True
                 if isinstance(item.get("plan"), list) and 1 < len(item["plan"]) <= 60:
                     message["plan"] = [str(part)[:400] for part in item["plan"]]  # an Auto run's split per clip
+                if clean_usage(item.get("usage")):
+                    message["usage"] = clean_usage(item["usage"])
             else:
                 if item.get("note"):
                     message["note"] = str(item["note"])  # told to the LLM, not shown in the chat
@@ -1701,6 +1703,39 @@ def _picture_content(pictures):
     return content
 
 
+def usage_info(result):
+    """What one LLM call cost, from the answer any OpenAI-style API gives (OpenRouter, Venice, Ollama...):
+    tokens in and out, reasoning tokens, whether it reasoned, and the cost when the provider says it."""
+    result = result if isinstance(result, dict) else {}
+    usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+    message = ((result.get("choices") or [{}])[0] or {}).get("message") or {}
+
+    def number(*values):
+        for value in values:
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
+                return value
+        return None
+    details = usage.get("completion_tokens_details") if isinstance(usage.get("completion_tokens_details"), dict) else {}
+    info = {"in": number(usage.get("prompt_tokens"), usage.get("input_tokens")),
+            "out": number(usage.get("completion_tokens"), usage.get("output_tokens")),
+            "reasoning": number(details.get("reasoning_tokens"), usage.get("reasoning_tokens")),
+            "cost": number(usage.get("cost"))}
+    thought = message.get("reasoning") or message.get("reasoning_content") or message.get("thinking") \
+        or ("</think>" in str(message.get("content") or ""))
+    info["reasoned"] = bool(info["reasoning"]) or bool(thought)
+    return {key: value for key, value in info.items() if value is not None}
+
+
+def clean_usage(usage):
+    """A saved message's usage, kept only as plain numbers."""
+    if not isinstance(usage, dict):
+        return None
+    out = {key: usage[key] for key in ("in", "out", "reasoning", "cost")
+           if isinstance(usage.get(key), (int, float)) and not isinstance(usage.get(key), bool) and usage[key] >= 0}
+    out["reasoned"] = bool(usage.get("reasoned"))
+    return out
+
+
 def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7, seconds=10.0, reasoning=False,
            auto_pictures=False, continuation=False, script=None, extras=None, auto=False, video=False,
            audios=None, videos=None, videos_content=None):
@@ -1810,6 +1845,8 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
             "name": "h3_prompt_chat", "strict": True,
             "schema": _SCHEMA_AUTO if auto else _SCHEMA_FULL if script is not None else _SCHEMA}}
     result = sd._external_llm_request(llm, payload)
+    if extras is not None:
+        extras["usage"] = usage_info(result)
     out = parse_full(sd._completion_content(result, payload, llm, "Director Chat"))
     out["prompts"] = [strip_attachments(prompt) for prompt in out["prompts"]]
     if not out["reply"] and not out["prompts"] and not out["script"] and not out["breakdown"]:
@@ -1939,6 +1976,8 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
             if auto:
                 message["auto"] = {"verdict": extras.get("verdict") or "none",
                                    "continue": bool(extras.get("continue"))}
+            if extras.get("usage"):
+                message["usage"] = clean_usage(extras["usage"])  # shown under the reply: reasoned? tokens, cost
             session["messages"].append(message)
         except Exception as error:  # noqa: BLE001 - the chat stays open: the user can write again
             session["messages"].append({"role": "assistant", "error": True, "prompts": [],

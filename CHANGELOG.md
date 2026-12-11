@@ -26,6 +26,9 @@
 - Image viewer: 🔍 on references and the browser, click on chat thumbnails.
 - ✎ renames a chat: the name shows in Previous chats, goes with exports and
   imports, and names the exported file.
+- Under each reply: whether the LLM reasoned, tokens sent → received and the
+  cost when the provider reports it (OpenRouter does; Venice and others show
+  tokens).
 - Prompt length follows the clip: about 35 words of description per second
   (about 200 for 5 s, 350 for 10 s, 500 for 15 s), fewer events in short clips.
 - Director's Craft: every movement says its direction on screen (toward or

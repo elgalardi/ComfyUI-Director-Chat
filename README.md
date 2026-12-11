@@ -119,6 +119,8 @@ video and the LLM is told the scene length.
 - **💬 Chat** (Enter): just talk. The LLM answers in words and writes no
   prompt unless you ask for it in words ("do it", "give me the prompt");
   a prompt it writes is always kept.
+- Under each reply a small line says whether the LLM reasoned, the tokens
+  sent → received and, when the provider reports it (OpenRouter), the cost.
 - **✦ Prompt** (Ctrl+Enter): asks for a prompt of a new scene.
 - **🎞 Continue** (shown when SimpleH3Chain is installed): asks for the next
   clip's prompt, carrying on the newest Clip Bin clip without a cut. It sends
