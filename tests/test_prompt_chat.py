@@ -184,6 +184,31 @@ class PromptChatTests(unittest.TestCase):
                    settings={"system": "SYS", "video": True})
         self.assertNotIn("video_url", json.dumps(llm.payloads[0]))
 
+    def test_prompt_written_inside_the_reply_becomes_a_card(self):
+        reply = ("Entendido. Aqui tienes:\n\n**subject_definitions:**\n<Subject 1> is the man.\n\n**summary:**\nA walk."
+                 "\n\n**detailed_description:**\n[Shot 1] At 00:00.000 he walks.\n\n**non_diegetic_music:**\nN/A")
+        said, prompt = chat.prompt_in_reply(reply)
+        self.assertEqual(said, "Entendido. Aqui tienes")
+        self.assertTrue(prompt.startswith("subject_definitions:\n<Subject 1>"))
+        self.assertIn("detailed_description:\n[Shot 1]", prompt)
+        self.assertNotIn("**", prompt)
+        self.assertEqual(chat.prompt_in_reply("We could open with a summary: a walk."), ("We could open with a summary: a walk.", ""))
+        llm = FakeLLM([json.dumps({"reply": reply, "prompts": []})])
+        result = self.drive("50p", [("send", "hola", {"mode": "chat"}), ("use", "P")], llm=llm)
+        _, messages, _ = result["out"]
+        self.assertEqual(len(messages[1]["prompts"]), 1)
+
+    def test_local_models_chat_with_a_short_brief(self):
+        class H3OllamaModelConnection(FakeLLM):
+            pass
+        llm = H3OllamaModelConnection([json.dumps({"reply": "Hola", "prompts": []}),
+                                       json.dumps({"reply": "ok", "prompts": ["P1"]})])
+        self.drive("50l", [("send", "hola", {"mode": "chat"}), ("send", "go", {"mode": "prompt"}), ("use", "P")],
+                   llm=llm, settings={"system": "FULL RULES"})
+        self.assertTrue(llm.payloads[0]["messages"][0]["content"].startswith("You are a film director talking"))
+        self.assertIn("18 or older", llm.payloads[0]["messages"][0]["content"])
+        self.assertTrue(llm.payloads[1]["messages"][0]["content"].startswith("FULL RULES"))
+
     def test_usage_under_each_reply(self):
         # OpenRouter style: tokens, reasoning tokens and cost
         info = chat.usage_info({"choices": [{"message": {"content": "x", "reasoning": "hmm"}}],

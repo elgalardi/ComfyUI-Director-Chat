@@ -26,6 +26,10 @@
 - Image viewer: 🔍 on references and the browser, click on chat thumbnails.
 - ✎ renames a chat: the name shows in Previous chats, goes with exports and
   imports, and names the exported file.
+- A prompt the LLM writes inside its reply (small local models do) becomes a
+  prompt card with Use, in any mode.
+- Local LLMs (Ollama, CLIP, Qwen local) get a short director brief in 💬 Chat;
+  the full format rules come with ✦ Prompt and 🎞 Continuar.
 - Under each reply: whether the LLM reasoned, tokens sent → received and the
   cost when the provider reports it (OpenRouter does; Venice and others show
   tokens).

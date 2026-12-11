@@ -1689,6 +1689,31 @@ def _connected_pictures(grown, legacy=None):
     return [slots[name] for name in sorted(slots, key=order) if _frames(slots[name])][:MAX_PICTURES]
 
 
+LOCAL_LLMS = ("H3OllamaModelConnection", "ClipLLMConnection", "QwenLocalConnection")
+# Chat with a small local model: the full format rules make it write a prompt even to "hello", so a Chat turn gets
+# a short director brief instead; the full rules come with Prompt and Continue.
+LITE_CHAT = ("You are a film director talking with the user about a short video they want to make with the MiniMax "
+             "H3 video model. Talk with them in their language, briefly and naturally: react to their idea, ask "
+             "what is missing and suggest concrete choices for the story, characters, place, light, shots, "
+             "movement and dialogue. Use the reference pictures, voices and videos you are told about. Do not write "
+             "a video prompt in this turn and do not use prompt sections or headings: the user presses the Prompt "
+             "button when they want it. " + ADULT_LIMITS)
+PROMPT_SECTIONS = ("subject_definitions", "summary", "retention_analysis", "detailed_description",
+                   "overall_soundscape", "non_diegetic_music", "integrated_multimodal_description")
+_SECTION_LINE = re.compile(r"^[ \t#>*_-]*(" + "|".join(PROMPT_SECTIONS) + r")[ \t*_]*:[ \t*_]*:?", re.I | re.M)
+
+
+def prompt_in_reply(reply):
+    """A model that wrote its prompt inside the reply (small local ones do): (reply before it, the prompt), or
+    (reply, '') when there is none. It needs three of the prompt's sections to count."""
+    found = list(_SECTION_LINE.finditer(str(reply or "")))
+    if len({match.group(1).lower() for match in found}) < 3:
+        return reply, ""
+    prompt = _SECTION_LINE.sub(lambda match: match.group(1).lower() + ":", reply[found[0].start():])
+    prompt = re.sub(r"\n{3,}", "\n\n", prompt.replace("**", "")).strip()
+    return reply[:found[0].start()].rstrip(" \n*#:"), prompt
+
+
 def _plain_mode(llm):
     """Local CLIP models cannot be forced into JSON: they write plain text with [PROMPT] blocks."""
     return type(llm).__name__ == "ClipLLMConnection"
@@ -1743,6 +1768,10 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
     numbers its prompts by script clip and may give a new script or breakdown: they go into extras."""
     from . import llm_providers as sd
     plain = _plain_mode(llm)
+    asked = next((m for m in reversed(messages) if m["role"] == "user"), {})
+    if (type(llm).__name__ in LOCAL_LLMS and asked.get("mode") == "chat" and not auto and script is None
+            and not continuation):
+        system = LITE_CHAT
     length = f"\n\nLENGTH: every video prompt is for one {float(seconds):g}-second scene." if seconds else ""
     count = sum(1 for part in pictures_content or [] if part.get("type") == "image_url")
     missing = ("say you cannot see it and ask the user to add it to the reference pictures of the chat node"
@@ -1848,6 +1877,10 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
     if extras is not None:
         extras["usage"] = usage_info(result)
     out = parse_full(sd._completion_content(result, payload, llm, "Director Chat"))
+    if not out["prompts"]:
+        said, found = prompt_in_reply(out["reply"])
+        if found:
+            out["reply"], out["prompts"] = said or "Prompt:", [found]
     out["prompts"] = [strip_attachments(prompt) for prompt in out["prompts"]]
     if not out["reply"] and not out["prompts"] and not out["script"] and not out["breakdown"]:
         raise RuntimeError("the LLM answered with nothing")
