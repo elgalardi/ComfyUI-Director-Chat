@@ -26,6 +26,9 @@
 - Image viewer: 🔍 on references and the browser, click on chat thumbnails.
 - ✎ renames a chat: the name shows in Previous chats, goes with exports and
   imports, and names the exported file.
+- An Auto plan the LLM writes both in its reply and in the prompt shows once.
+  A new stage (🧹) reminds the LLM that the references still define the
+  characters.
 - Models that refuse an optional parameter (temperature, seed... on some
   reasoning models) get the request again without it, remembered for the
   session, instead of failing (API and OpenRouter).

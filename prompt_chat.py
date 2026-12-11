@@ -1813,7 +1813,8 @@ SAVER_VIDEO_FRAMES = 3  # and 3 frames per reference video instead of 6
 NEW_STAGE = ("NEW STAGE: the user closed the earlier part of this chat; its prompts are only listed above, one line "
              "each. What comes now is a new stage: do not carry over the place, outfits, positions or state of the "
              "earlier prompts unless the user's words ask for it. The conversation above still tells you the user's "
-             "tastes, decisions and characters.")
+             "tastes, decisions and characters, and the references you are shown still define them: keep citing "
+             "them (<Picture N>, <Audio N>) for identity, never write a referenced person as text-defined.")
 
 
 def prompt_line(prompt, limit=160):
@@ -1980,7 +1981,8 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
     for index, prompt in enumerate(out["prompts"]):
         out["prompts"][index], plan = plan_out_of_prompt(prompt)
         moved += plan
-    if moved:  # the Auto split belongs to the reply, where the user sees it and the run reads it
+    already = sum(1 for line in out["reply"].splitlines() if _PLAN_LINE.match(line))
+    if moved and already < len(moved):  # the Auto split belongs to the reply (once: some models write it twice)
         out["reply"] = (out["reply"].rstrip() + "\n\n" + "\n".join(moved)).strip()
     if not out["prompts"]:
         said, found = prompt_in_reply(out["reply"])

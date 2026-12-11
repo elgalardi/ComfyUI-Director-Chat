@@ -316,6 +316,12 @@ class PromptChatTests(unittest.TestCase):
         _, messages, _ = result["out"]
         self.assertNotIn("Clip 1", messages[1]["prompts"][0])
         self.assertEqual(chat.parse_plan(messages[1]["text"], 2), ["they meet", "they leave"])
+        # a plan already in the reply is not written there twice
+        llm = FakeLLM([json.dumps({"reply": "Opening.\nClip 1: they meet\nClip 2: they leave", "prompts": [prompt]})])
+        result = self.drive("50r", [("send", "go", {"mode": "prompt"}), ("use", "P")], llm=llm)
+        said = result["out"][1][1]["text"]
+        self.assertEqual(said.count("Clip 1:"), 1)
+        self.assertNotIn("Clip 1", result["out"][1][1]["prompts"][0])
 
     def test_prompt_written_inside_the_reply_becomes_a_card(self):
         reply = ("Entendido. Aqui tienes:\n\n**subject_definitions:**\n<Subject 1> is the man.\n\n**summary:**\nA walk."
