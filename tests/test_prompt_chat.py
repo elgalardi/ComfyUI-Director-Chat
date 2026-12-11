@@ -184,6 +184,18 @@ class PromptChatTests(unittest.TestCase):
                    settings={"system": "SYS", "video": True})
         self.assertNotIn("video_url", json.dumps(llm.payloads[0]))
 
+    def test_plan_left_in_the_prompt_goes_to_the_reply(self):
+        prompt = "subject_definitions:\nA\n\nnon_diegetic_music:\nN/A\n\n**Plan:**\nClip 1: they meet\nClip 2: they leave"
+        clean, plan = chat.plan_out_of_prompt(prompt)
+        self.assertEqual(clean, "subject_definitions:\nA\n\nnon_diegetic_music:\nN/A")
+        self.assertEqual(plan, ["Clip 1: they meet", "Clip 2: they leave"])
+        self.assertEqual(chat.plan_out_of_prompt("x\nClip 1: one"), ("x\nClip 1: one", []))
+        llm = FakeLLM([json.dumps({"reply": "Opening.", "prompts": [prompt]})])
+        result = self.drive("50q", [("send", "go", {"mode": "prompt"}), ("use", "P")], llm=llm)
+        _, messages, _ = result["out"]
+        self.assertNotIn("Clip 1", messages[1]["prompts"][0])
+        self.assertEqual(chat.parse_plan(messages[1]["text"], 2), ["they meet", "they leave"])
+
     def test_prompt_written_inside_the_reply_becomes_a_card(self):
         reply = ("Entendido. Aqui tienes:\n\n**subject_definitions:**\n<Subject 1> is the man.\n\n**summary:**\nA walk."
                  "\n\n**detailed_description:**\n[Shot 1] At 00:00.000 he walks.\n\n**non_diegetic_music:**\nN/A")

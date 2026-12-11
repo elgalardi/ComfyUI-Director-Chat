@@ -26,6 +26,8 @@
 - Image viewer: 🔍 on references and the browser, click on chat thumbnails.
 - ✎ renames a chat: the name shows in Previous chats, goes with exports and
   imports, and names the exported file.
+- Auto: 'Clip N:' plan lines the LLM leaves at the end of the prompt move to
+  its reply (the prompt stays clean and the run still follows the plan).
 - A prompt the LLM writes inside its reply (small local models do) becomes a
   prompt card with Use, in any mode.
 - Local LLMs (Ollama, CLIP, Qwen local) get a short director brief in 💬 Chat;

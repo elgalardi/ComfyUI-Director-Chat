@@ -220,7 +220,7 @@ def plan_request(total):
     return (f" FIRST split the whole idea into {total} parts, one per clip, with a clear progression (opening, "
             "build-up, peak, close); each part is what fits in ONE clip of the scene length you were given (about "
             "one main action every 2-3 seconds): do not crowd the first clip with what belongs to later ones. Put "
-            f"that split at the end of your reply, one line per clip, exactly as 'Clip 1: <what happens>' ... "
+            f"that split at the end of your reply (your words to the user, never inside the prompt), one line per clip, exactly as 'Clip 1: <what happens>' ... "
             f"'Clip {total}: <what happens>', in the user's language. Then write the prompt for Clip 1 only.")
 
 
@@ -233,6 +233,24 @@ def parse_plan(text, total):
         if 1 <= number <= total and number not in parts:
             parts[number] = match.group(2).strip(" *_").strip()[:400]
     return [parts[n] for n in range(1, total + 1)] if len(parts) == total and total > 1 else None
+
+
+_PLAN_LINE = re.compile(r"^\s*[-*•]?\s*\**\s*clip\s*\d+\s*\**\s*[:\-–—·.]\s*\S", re.I)
+
+
+def plan_out_of_prompt(prompt):
+    """An Auto plan the LLM left at the end of the prompt instead of the reply: (prompt without it, the plan lines).
+    Only a closing block of two or more 'Clip N: ...' lines counts (a heading such as 'Plan:' just before goes too)."""
+    lines = str(prompt or "").rstrip().split("\n")
+    end = len(lines)
+    while end and (_PLAN_LINE.match(lines[end - 1]) or not lines[end - 1].strip()):
+        end -= 1
+    plan = [line.strip() for line in lines[end:] if line.strip()]
+    if len(plan) < 2:
+        return prompt, []
+    if end and re.fullmatch(r"[\s*#_]*(plan|split|clips?|reparto|divisi[oó]n)[\w\s]*:?[\s*_]*", lines[end - 1], re.I):
+        end -= 1
+    return "\n".join(lines[:end]).rstrip(), plan
 
 
 def latest_plan(messages):
@@ -1877,6 +1895,12 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
     if extras is not None:
         extras["usage"] = usage_info(result)
     out = parse_full(sd._completion_content(result, payload, llm, "Director Chat"))
+    moved = []
+    for index, prompt in enumerate(out["prompts"]):
+        out["prompts"][index], plan = plan_out_of_prompt(prompt)
+        moved += plan
+    if moved:  # the Auto split belongs to the reply, where the user sees it and the run reads it
+        out["reply"] = (out["reply"].rstrip() + "\n\n" + "\n".join(moved)).strip()
     if not out["prompts"]:
         said, found = prompt_in_reply(out["reply"])
         if found:
