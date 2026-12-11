@@ -20,8 +20,11 @@ or an LLM loaded from a CLIP.
 All in the **Director Chat** category.
 
 - **Director Chat**: the chat, described below.
-- **Director Chat (Simple)**: the same chat with one conversation only (New
-  chat erases it, asks once) and plain reference picture inputs.
+- **Director Chat (Simple)**: the same chat (references, saved chats, Auto)
+  for any workflow, without ComfyUI-SimpleH3Chain: no Clip Bin, no 🎞
+  Continue or Review. Outputs `edit_prompt` and `references`. With Auto, the
+  chat writes the next clip of the story when each run ends; it does not see
+  the clips, so each one is its own shot.
 - **LLM providers**: give the chat its `LLMMODEL`.
   - `Director Chat — OpenRouter`: API key in the node or `OPENROUTER_API_KEY`.
   - `Director Chat — LLM (API)`: any OpenAI-compatible chat-completions API.

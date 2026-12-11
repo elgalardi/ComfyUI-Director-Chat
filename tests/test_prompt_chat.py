@@ -54,13 +54,16 @@ class ClipLLMConnection(FakeLLM):  # same class name as the local CLIP connectio
 
 @unittest.skipIf(chat is None, "ComfyUI not importable")
 class PromptChatTests(unittest.TestCase):
-    def drive(self, node, actions, state=None, llm=None, settings=None):
+    def drive(self, node, actions, state=None, llm=None, settings=None, bin=True):
         result = {}
+        settings = settings or {"system": "SYS", "seconds": 10.0}
+        if bin:
+            settings.setdefault("continuation", True)  # Director Chat with the Clip Bin (Simple has none)
 
         def worker():
             try:
                 result["out"] = chat.run_chat(node, chat._state(json.dumps(state or {})), llm,
-                                              settings or {"system": "SYS", "seconds": 10.0}, [], 500,
+                                              settings, [], 500,
                                               poll=0.02)
             except BaseException as error:  # noqa: BLE001
                 result["error"] = error
@@ -183,6 +186,28 @@ class PromptChatTests(unittest.TestCase):
         self.drive("63", [("send", "sigue", {}, [{"name": n} for n in names], marker), ("use", "P")], llm=llm,
                    settings={"system": "SYS", "video": True})
         self.assertNotIn("video_url", json.dumps(llm.payloads[0]))
+
+    def test_simple_auto_carries_the_story_without_the_clips(self):
+        settings = {"system": "SYS", "seconds": 10.0}
+        opening = {"step": 1, "total": 3, "review": False, "retry": 0, "bin": "", "clip": "", "fresh": True}
+        llm = FakeLLM([json.dumps({"reply": "Abro.\nClip 1: a\nClip 2: b\nClip 3: c", "prompts": ["ONE"]})])
+        result = self.drive("50s", [("send", "▶ Auto 1/3 · idea", {"auto": opening})], llm=llm, settings=settings,
+                            bin=False)
+        self.assertEqual(result["out"][0], "ONE")
+        self.assertFalse(settings["continue"])
+        note = result["out"][1][0]["note"]
+        self.assertIn("you will not see the clips", note)
+        state = {"messages": result["out"][1], "chosen": "ONE"}
+        step = dict(opening, step=2)
+        llm = FakeLLM([json.dumps({"reply": "Sigue.", "prompts": ["TWO"]})])
+        result = self.drive("50s", [("send", "▶ Auto 2/3", {"auto": step})], state=state, llm=llm, settings=settings,
+                            bin=False)
+        self.assertEqual(result["out"][0], "TWO")
+        self.assertFalse(settings["continue"])  # Simple: every clip is its own shot
+        note = result["out"][1][-2]["note"]
+        self.assertIn("you cannot see it", note)
+        self.assertIn("b", note)  # the plan for clip 2
+        self.assertNotIn("CONTINUATION:", llm.payloads[0]["messages"][0]["content"])
 
     def test_plan_left_in_the_prompt_goes_to_the_reply(self):
         prompt = "subject_definitions:\nA\n\nnon_diegetic_music:\nN/A\n\n**Plan:**\nClip 1: they meet\nClip 2: they leave"
@@ -454,7 +479,8 @@ class PromptChatTests(unittest.TestCase):
         simple = [i.id for i in chat.DirectorChatSimple.define_schema().inputs]
         self.assertEqual(full[-9:], ["skill", "references", "script", "system_preset", "director_craft", "adult_detail", "send_video", "audio_refs", "video_refs"])
         self.assertNotIn("reference_images", full)  # the full chat has its own pictures
-        self.assertIn("reference_images", simple)
+        self.assertEqual(simple[-8:], ["skill", "references", "script", "system_preset", "director_craft",
+                                       "adult_detail", "audio_refs", "video_refs"])  # Simple: same chat, no Clip Bin
         outputs = [o.id for o in chat.DirectorChat.define_schema().outputs]
         self.assertEqual(outputs, ["edit_prompt", "continuous_scene_count", "continue", "references"])
         opened = [o.id for o in chat.DirectorChatReferences.define_schema().outputs]
@@ -462,11 +488,10 @@ class PromptChatTests(unittest.TestCase):
         self.assertEqual(opened[9:], ["audio_1", "audio_2", "audio_3", "video_1", "video_2", "video_audio_1",
                                       "video_audio_2", "validation", "usage_stats", "debug_request", "raw_response"])
         self.assertEqual([o.id for o in chat.DirectorChatSimple.define_schema().outputs],
-                         ["edit_prompt", "continuous_scene_count", "references"])
+                         ["edit_prompt", "references"])
         empty = chat.DirectorChatReferences.execute(references=None).result
         self.assertEqual(empty[:16], (None,) * 16)
-        self.assertEqual(len(chat.DirectorChatSimple.define_schema().outputs), 3)
-        self.assertNotIn("skill", simple)
+        self.assertEqual(len(chat.DirectorChatSimple.define_schema().outputs), 2)
         self.assertTrue(chat.DirectorChat.validate_inputs(skill="Bible Builder"))  # an old workflow still runs
 
     def test_new_pictures_are_announced_once(self):
@@ -835,7 +860,7 @@ class PromptChatTests(unittest.TestCase):
         self.assertTrue(chat.DirectorChat.validate_inputs(system_preset="deleted file"))
         for cls in (chat.DirectorChat, chat.DirectorChatSimple):
             inputs = [i.id for i in cls.define_schema().inputs]
-            tail = ["system_preset", "director_craft", "adult_detail", "send_video"]
+            tail = ["system_preset", "director_craft", "adult_detail"] + (["send_video"] if cls.BIN else [])
             if cls.SKILLS:
                 tail += ["audio_refs", "video_refs"]
             self.assertEqual(inputs[-len(tail):], tail)  # last: saved workflows keep their values
@@ -941,10 +966,10 @@ class PromptChatTests(unittest.TestCase):
         # next run: the LLM hears once what was done with the prompt
         state = {"messages": messages + [{"role": "user", "text": "now the next scene"}], "used": {"continue": True}}
         llm2 = FakeLLM([json.dumps({"reply": "c", "prompts": []})])
-        result = self.drive("18", [("use", "Q")], state=state, llm=llm2, settings={"system": "S"})
+        result = self.drive("18", [("use", "Q")], state=state, llm=llm2, settings={"system": "S"}, bin=False)
         last = llm2.payloads[0]["messages"][-1]["content"]
         self.assertIn("as a continuation of the previous clip", last)
-        self.assertNotIn("CONTINUATION:", llm2.payloads[0]["messages"][0]["content"])  # only for the full chat
+        self.assertNotIn("CONTINUATION:", llm2.payloads[0]["messages"][0]["content"])  # only with the Clip Bin
         self.assertEqual(chat.used_note({"continue": False})[-15:], "as a new scene.")
 
     def test_script_parsing_json_and_plain(self):

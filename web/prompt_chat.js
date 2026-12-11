@@ -4,8 +4,8 @@ import { api } from "/scripts/api.js";
 // Director Chat: the chat that lives inside the node. While the workflow waits at the node, messages go to the
 // server and the LLM answers; prompt cards have a Use button that sends that prompt down the workflow. While
 // nothing runs, Send and Use queue the workflow. The conversation is kept in the hidden chat_state widget.
-// DirectorChat keeps previous chats; DirectorChatSimple has one conversation that New chat erases.
-const NODES = {DirectorChat: {keepChats: true}, DirectorChatSimple: {keepChats: false}};
+// DirectorChat uses SimpleH3Chain's Clip Bin (Continue, Review); DirectorChatSimple is the same chat for any workflow.
+const NODES = {DirectorChat: {keepChats: true, bin: true}, DirectorChatSimple: {keepChats: true, bin: false}};
 const EVENT = "directorchat.state";
 const nodes = new Set();
 
@@ -502,7 +502,7 @@ function render(node) {
             const clip = Number(message.clips?.[index] || 0);
             bar.appendChild(el("span", "", (clip ? `Clip ${clip} · ` : "") + `Prompt ${index + 1}` + chosen));
             const actions = el("div", "h3chat-row");
-            if (ui.full) {  // Continue on the left, Use (the main action) always on the right
+            if (ui.full && ui.bin) {  // Continue on the left, Use (the main action) always on the right
                 const cont = el("button", "use cont" + (message.continuous ? " main" : ""), "Continue ⤳");
                 cont.title = "Send this prompt as a continuation: the clip starts where the newest clip of the Clip Bin ended.";
                 cont.onclick = () => usePrompt(node, body.innerText.trim(), true, clip);
@@ -614,7 +614,7 @@ async function sendMessage(node, continuous = false, chain = null, mode = null) 
     let text = ui.input.value.trim();
     if (chain && (ui.status === "thinking" || ui.uploading)) return;
     if ((!text && !ui.pending.length && !continuous && !chain) || ui.status === "thinking" || ui.uploading) return;
-    if (chain && !continuous) text = `▶ Auto 1/${chain.total}` + (text ? ` · ${text}` : "");  // Prompt + Auto: the opening
+    if (chain && !continuous) text = `▶ Auto ${chain.step}/${chain.total}` + (text ? ` · ${text}` : "");  // the opening, or Simple's next clip
     let frames = null;
     let clipImages = [];
     if (continuous) {
@@ -709,7 +709,7 @@ function startChain(node, fresh = false) {
     if (ui.chain || ui.status === "thinking" || ui.uploading) return;
     const total = autoCount(node);
     if (!total) { sendMessage(node, !fresh, null, fresh ? "prompt" : "continue"); return; }
-    if (!binName(node)) {
+    if (ui.bin && !binName(node)) {
         setStatus(node, ui.status, "🎞 Continue needs a Simple H3 Previous Clip or Clip Bin node in the workflow.");
         return;
     }
@@ -740,12 +740,12 @@ function chainState(node, status, messages = []) {
         chain.phase = "running";
         const last = [...messages].reverse().find(m => m.role === "assistant" && m.prompts?.length);
         chain.redo = last?.review?.verdict === "redo";  // the clip was rejected: this part is made again
-        if (last) recordUse(node, last.prompts[0], true);
+        if (last) recordUse(node, last.prompts[0], ui.bin);
     }
     else if (status === "waiting" && chain.phase === "next") {
         chain.phase = "sending";
         const opening = chain.fresh && chain.step === 1 && !chain.retry;  // Prompt + Auto: no clip to look at yet
-        setTimeout(() => { if (ui.chain === chain) sendMessage(node, !opening, chain); }, 300);
+        setTimeout(() => { if (ui.chain === chain) sendMessage(node, ui.bin && !opening, chain); }, 300);
     } else if (status === "waiting" && chain.phase === "asking" && chain.thought) {
         const last = messages[messages.length - 1];  // the LLM's answer: done follows, unless it failed
         const said = String(last?.text || "");
@@ -2492,7 +2492,9 @@ function buildFull(node, root, parts) {
     tokensRow.append(tokensEl, tokensText);
     settingsPane.appendChild(tokensRow);
     settingsPane.appendChild(el("span", "h3chat-auto-info", say("Se aplica desde el próximo mensaje.", "Applies from the next message.")));
-    settingsPane.appendChild(el("span", "h3chat-auto-info", say(
+    settingsPane.appendChild(el("span", "h3chat-auto-info", !ui.bin ? say(
+        "Director Chat (Simple) sirve con cualquier workflow: no usa el Clip Bin. Auto escribe el siguiente clip al terminar cada run, sin verlo. Para 🎞 Continuar y Review (que miran el último clip) usa Director Chat con ComfyUI-SimpleH3Chain. Los presets H3 y las salidas de “Director Chat — References” están pensados para MiniMax H3; con tu propio system prompt el chat sirve para cualquier modelo.",
+        "Director Chat (Simple) works with any workflow: it does not use the Clip Bin. Auto writes the next clip when each run ends, without seeing it. For 🎞 Continue and Review (which look at the newest clip) use Director Chat with ComfyUI-SimpleH3Chain. The H3 presets and the outputs of “Director Chat — References” are made for MiniMax H3; with your own system prompt the chat works for any model.") : say(
         "🎞 Continuar, Auto, Review y el video del clip usan el Clip Bin de ComfyUI-SimpleH3Chain (MiniMax H3); aparecen solo si está instalado. Los presets H3 y las salidas de “Director Chat — References” están pensados para MiniMax H3; con tu propio system prompt el chat sirve para cualquier modelo.",
         "🎞 Continue, Auto, Review and the clip video use the Clip Bin of ComfyUI-SimpleH3Chain (MiniMax H3); they show only when it is installed. The H3 presets and the outputs of “Director Chat — References” are made for MiniMax H3; with your own system prompt the chat works for any model.")));
 
@@ -2521,9 +2523,9 @@ function buildFull(node, root, parts) {
     Object.assign(ui, {reasoningEl, refBar, refsEl, videosEl, audiosEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl, adultEl});
 }
 
-function build(node, keepChats) {
+function build(node, keepChats, bin = true) {
     addStyle();
-    node.h3chat = {};
+    node.h3chat = {bin};
     const root = el("div", "h3chat");
     const statusEl = el("div", "h3chat-status");
     const top = el("div", "h3chat-row");
@@ -2686,10 +2688,15 @@ function build(node, keepChats) {
     const buttons = el("div", "h3chat-row");
     buttons.style.flexDirection = "column";
     buttons.append(chatBtn, send, stop);
-    if (keepChats && globalThis.LiteGraph?.registered_node_types?.[BIN_NODES[0]]) {
+    if (keepChats && bin && globalThis.LiteGraph?.registered_node_types?.[BIN_NODES[0]]) {
         buttons.insertBefore(sendClip, stop);
         buttons.insertBefore(autoRow, stop);
         buttons.insertBefore(reviewRow, stop);
+    } else if (keepChats && !bin) {  // Simple: Auto writes the next clip after each run, without looking at it
+        autoEl.title = autoRow.title = SPANISH
+            ? "Auto: cuántos clips escribe el chat solo (0 = apagado). Pon el número y pulsa ✦ Prompt: el LLM reparte la historia, escribe el clip 1 y lo lanza; al terminar cada run escribe el siguiente, siguiendo la historia (no ve los clips: cada uno es su propio plano). Lo que escribas mientras corre se usa en la siguiente vuelta. Stop lo detiene."
+            : "Auto: how many clips the chat writes alone (0 = off). Set it and press ✦ Prompt: the LLM splits the story, writes clip 1 and runs it; when each run ends it writes the next one, carrying the story on (it does not see the clips: each is its own shot). What you type while it runs is used in the next turn. Stop ends it.";
+        buttons.insertBefore(autoRow, stop);
     }
     if (keepChats && SCRIPT_TAB) {
         const nextBtn = el("button", "cont", "▶ Clip");
@@ -2751,7 +2758,7 @@ function build(node, keepChats) {
         }
     });
     chatBtn.onclick = () => sendMessage(node, false, null, "chat");
-    send.onclick = () => (keepChats && autoCount(node) && binName(node) ? startChain(node, true)
+    send.onclick = () => (keepChats && autoCount(node) && (!bin || binName(node)) ? startChain(node, true)
                                                                          : sendMessage(node, false, null, "prompt"));
     fresh.onclick = () => newChat(node);
     saved.onchange = () => { if (saved.value !== "") openSaved(node, Number(saved.value)); };
@@ -2878,7 +2885,7 @@ app.registerExtension({
         nodeType.prototype.onNodeCreated = function () {
             const r = created?.apply(this, arguments);
             nodes.add(this);
-            build(this, kind.keepChats);
+            build(this, kind.keepChats, kind.bin);
             const [w, h] = kind.keepChats ? [560, 860] : [460, 620];
             if (this.size[0] < w || this.size[1] < h) this.setSize([Math.max(w, this.size[0]), Math.max(h, this.size[1])]);
             setTimeout(() => refresh(this), 0);

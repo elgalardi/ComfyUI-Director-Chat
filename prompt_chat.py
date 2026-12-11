@@ -202,10 +202,13 @@ MODE_NOTES = {  # what the user asked for with the button they pressed (told wit
 }
 
 
-def opening_note(total):
-    """Prompt with Auto: the first automatic turn opens the story with a new scene."""
-    return (f"[AUTO 1/{total}: the user lets you tell this story alone in {total} clips, one per turn; after each "
-            "clip you will see its frames and write the next one, continuing it without a cut. Now write exactly "
+def opening_note(total, standalone=False):
+    """Prompt with Auto: the first automatic turn opens the story with a new scene. standalone: a chat without the
+    Clip Bin, which never sees the clips."""
+    after = ("after each clip is made you will write the next one, carrying the story on (you will not see the "
+             "clips)" if standalone else
+             "after each clip you will see its frames and write the next one, continuing it without a cut")
+    return (f"[AUTO 1/{total}: the user lets you tell this story alone in {total} clips, one per turn; {after}. Now write exactly "
             "ONE prompt: the FIRST clip, a new scene that opens the story the user asks for in THIS message (if "
             "earlier stories in this chat are different, they are finished)."
             + FRESH_START + plan_request(total) + " Write the FIRST clip now"
@@ -275,11 +278,22 @@ def plan_note(plan, clip, redo=None):
     return text
 
 
-def chain_note(step, total, review=False, retry=0, fresh=False, opening=False, plan=None):
+def chain_note(step, total, review=False, retry=0, fresh=False, opening=False, plan=None, standalone=False):
     """Auto: the hidden instructions of one automatic turn (step of total). fresh: the chain began with Prompt, so
-    its first turn opens the story; opening: the clip being reviewed is that opening one."""
+    its first turn opens the story; opening: the clip being reviewed is that opening one. standalone: a chat
+    without the Clip Bin (Director Chat (Simple)): it never sees the clips, it only carries the story on."""
     if fresh and step == 1:
-        return opening_note(total)
+        return opening_note(total, standalone)
+    if standalone:
+        last = step >= total
+        return (f"[AUTO {step}/{total}: the user lets you tell the story alone, one clip per turn. The clip of your "
+                "last prompt has been made; you cannot see it. Write exactly ONE prompt: the next clip of the story, "
+                "its own shot that picks up right after your last prompt (same people, outfits and place unless the "
+                "story moves on), written complete on its own, as your instructions say"
+                + (". This is the last automatic clip: bring the story to a close." if last else
+                   "; do not end the story yet.")
+                + plan_note(plan, step)
+                + " reply: one short line for the user, in their language: what comes next.]")
     if review:
         note = review_note(step, total, retry, opening)
         extra = plan_request(total) if step == 1 else plan_note(plan, step, redo=step - 1 if step > 1 else None)
@@ -1787,8 +1801,7 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
     from . import llm_providers as sd
     plain = _plain_mode(llm)
     asked = next((m for m in reversed(messages) if m["role"] == "user"), {})
-    if (type(llm).__name__ in LOCAL_LLMS and asked.get("mode") == "chat" and not auto and script is None
-            and not continuation):
+    if type(llm).__name__ in LOCAL_LLMS and asked.get("mode") == "chat" and not auto and script is None:
         system = LITE_CHAT
     length = f"\n\nLENGTH: every video prompt is for one {float(seconds):g}-second scene." if seconds else ""
     count = sum(1 for part in pictures_content or [] if part.get("type") == "image_url")
@@ -2219,7 +2232,8 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
                                        + chain_note(chain["step"], chain["total"], chain.get("review"),
                                                     chain.get("retry", 0), chain.get("fresh"),
                                                     chain.get("opening"),
-                                                    latest_plan(session["messages"]))).strip()
+                                                    latest_plan(session["messages"]),
+                                                    standalone=not settings.get("continuation"))).strip()
                 session["messages"].append(message)
                 reply()
                 last = session["messages"][-1]
@@ -2254,7 +2268,8 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
                         last["prompts"] = []
                 if chain and not stop_why and last["role"] == "assistant" and last.get("prompts"):
                     redo_opening = (last.get("review") or {}).get("verdict") == "redo" and chain.get("opening")
-                    carry = not opens and not redo_opening  # the opening clip is a new scene; the rest carry on
+                    # the opening clip is a new scene; the rest carry on (only with the Clip Bin: Simple cuts)
+                    carry = not opens and not redo_opening and bool(settings.get("continuation"))
                     settings["continue"] = carry
                     session["used"] = {"continue": carry}
                     session["chosen"] = last["prompts"][0]
@@ -2312,7 +2327,8 @@ class DirectorChat(io.ComfyNode):
                    "and press Use on the one you want: only that prompt goes on and the workflow continues. Up to 9 "
                    "reference pictures. Keeps previous chats.")
 
-    SKILLS = True  # the chat in development: its own reference pictures, script and auto mode (not in the Simple chat)
+    SKILLS = True  # the chat's own references (pictures, audio, video), kept chats and auto mode
+    BIN = True  # uses SimpleH3Chain's Clip Bin: Continue, Review, the continue output (not Director Chat (Simple))
 
     @classmethod
     def define_schema(cls):
@@ -2333,7 +2349,7 @@ class DirectorChat(io.ComfyNode):
         continue_out = [io.Boolean.Output("continue", tooltip="On when the prompt was sent with Continue: connect it "
                                                               "to Simple H3 Previous Clip so the run continues from "
                                                               "the newest clip of the Clip Bin.")] \
-            if cls.SKILLS else []
+            if cls.SKILLS and cls.BIN else []
         audio_in = [io.String.Input("audio_refs", multiline=True, dynamic_prompts=False, default="", advanced=True,
                                     tooltip="The node's audio samples (managed by the chat)."),
                     io.String.Input("video_refs", multiline=True, dynamic_prompts=False, default="", advanced=True,
@@ -2396,12 +2412,12 @@ class DirectorChat(io.ComfyNode):
                                          "the LLM names and describes intimate anatomy and the act itself (penetration, "
                                          "rubbing, rhythm, contact) precisely and the same in every clip (adult_craft.txt). "
                                          "Fixed limits: adults only, consenting."),
-                io.Boolean.Input("send_video", default=False,
-                                 tooltip="🎞 Continue and the Auto review also send the clip itself (480p, with "
-                                         "sound) to LLMs that take video (e.g. Gemini on OpenRouter). If the LLM "
-                                         "does not take it, the frames are used."),
-            ] + audio_in,
-            outputs=[io.String.Output("edit_prompt"), io.Int.Output("continuous_scene_count")] + continue_out
+            ] + ([io.Boolean.Input("send_video", default=False,
+                                   tooltip="🎞 Continue and the Auto review also send the clip itself (480p, with "
+                                           "sound) to LLMs that take video (e.g. Gemini on OpenRouter). If the LLM "
+                                           "does not take it, the frames are used.")] if cls.BIN else []) + audio_in,
+            outputs=[io.String.Output("edit_prompt")]
+                    + ([io.Int.Output("continuous_scene_count")] if cls.BIN else []) + continue_out
                     + [REFS.Output("references", tooltip="The pictures, audio and videos of the chat (and its "
                                                           "diagnostics) in one cable: connect it to Director Chat — "
                                                           "References, which opens it into its outputs.")],
@@ -2444,7 +2460,7 @@ class DirectorChat(io.ComfyNode):
             raise RuntimeError("Director Chat: connect an LLM model.")
         settings = {"system": resolve_system(system_preset, system_prompt, director_craft, adult_detail),
                     "reasoning": bool(reasoning), "video": bool(send_video),
-                    "auto_pictures": cls.SKILLS, "continuation": cls.SKILLS,
+                    "auto_pictures": cls.SKILLS, "continuation": cls.SKILLS and cls.BIN,
                     "seconds": max(1.0, float(seconds_per_scene)) if seconds_per_scene else None}
         if cls.SKILLS:
             settings["references"] = refs  # the node's own pictures, updated live by the chat
@@ -2510,6 +2526,8 @@ class DirectorChat(io.ComfyNode):
         if not cls.SKILLS:
             return io.NodeOutput(values[0], values[3], bundle)
         bundle.update(pictures=values[6:15], audios=values[16:19], videos=values[19:21], video_audios=values[21:23])
+        if not cls.BIN:
+            return io.NodeOutput(values[0], bundle)
         return io.NodeOutput(values[0], values[3], values[15], bundle)
 
 
@@ -2558,13 +2576,15 @@ class DirectorChatReferences(io.ComfyNode):
 
 
 class DirectorChatSimple(DirectorChat):
-    """The stable chat: one conversation, New chat erases it, no previous chats kept."""
+    """The same chat for any workflow: no SimpleH3Chain, no Clip Bin. Auto writes the clips one per run without
+    seeing them; every prompt is its own shot."""
     NODE_ID = "DirectorChatSimple"
-    SKILLS = False
+    BIN = False
     DISPLAY_NAME = "Director Chat (Simple)"
-    DESCRIPTION = ("Pauses the workflow and opens a chat with the LLM inside the node. Shape the idea, ask for prompts, "
-                   "and press Use on the one you want: only that prompt goes on and the workflow continues. Up to 9 "
-                   "reference pictures. One conversation: New chat erases it, nothing else is kept.")
+    DESCRIPTION = ("Director Chat for any workflow, without SimpleH3Chain: pauses the workflow and opens a chat with the "
+                   "LLM inside the node, with its own reference pictures, audio and videos and saved chats. Press Use "
+                   "on a prompt and the workflow goes on. Auto writes the next clip of the story after each run "
+                   "(it does not see the clips).")
 
 
 def _register_routes():
