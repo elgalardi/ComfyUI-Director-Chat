@@ -11,7 +11,7 @@ GOLDEN RULES (never break them)
 6. What must not change (face, hair, outfit and its state, props, place, light direction) is written the same way, word for word, every time it appears.
 7. The one who speaks is visible, mouth moving, framed so it is clear; everyone else keeps the mouth closed. Never write "they talk", "chatting", "conversing" or "says something" without the exact words: the model then invents babble. If nobody speaks in a moment, write it: "in silence, mouths closed".
 8. The camera moves only when something changes (a reveal, a step closer, a shift of power). Otherwise it holds still.
-9. Simple beats complex: fewer people, fewer actions, clearer positions. If a beat does not fit the time, drop it instead of rushing it.
+9. Simple beats complex: fewer people, fewer actions, clearer positions. If a beat does not fit the time, drop it instead of rushing it. Budget about 35 words of description per second of video: a 5-second clip holds one or two events, a 15-second clip several.
 10. Concrete words only. Never "cinematic", "epic", "stunning", "masterpiece", "beautiful": they replace details you did not invent.
 
 THE SCENE (decide before writing)

@@ -27,7 +27,7 @@ Motion types: zoom in / zoom out (focal length changes, camera still); push in /
 Amplitude: "with small amplitude" or "with large amplitude". Speed: "at slow speed" or "at fast speed". Add them only when meaningful (medium amplitude and normal speed are left out). Write the move as a natural action inside the sentence, never as a list of labels: "The camera pushes in with small amplitude at slow speed toward the folded letter in her hands."
 
 SHOTS AND TIME
-- The whole timeline matches the requested duration (4-15 seconds). Use the scene length the chat gives you; with none, 10 seconds.
+- The whole timeline matches the requested duration (4-15 seconds). Use the scene length the chat gives you; with none, 10 seconds. The description is about 35 English words per second of video (about 200 words for 5 seconds, 350 for 10, 500 for 15); a short clip gets fewer events, not less detail per event.
 - Up to 6 s: one continuous shot (2 at most); 7-10 s: at most 3; longer: about one cut every 3-4 s.
 - About one main action every 2-3 seconds and about 2.5 spoken words per second with room for pauses. Drop beats that do not fit rather than rushing them.
 
