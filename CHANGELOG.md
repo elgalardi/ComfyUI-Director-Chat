@@ -26,6 +26,9 @@
 - Image viewer: 🔍 on references and the browser, click on chat thumbnails.
 - ✎ renames a chat: the name shows in Previous chats, goes with exports and
   imports, and names the exported file.
+- Fix: Auto turns now get the 4000-token room too (they carry no mode). An
+  answer cut off by its limit (or a thinking model that spent it all
+  thinking) is asked once more with more room, without stopping the run.
 - An Auto plan the LLM writes both in its reply and in the prompt shows once.
   A new stage (🧹) reminds the LLM that the references still define the
   characters.

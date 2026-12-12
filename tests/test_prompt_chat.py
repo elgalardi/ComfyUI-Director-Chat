@@ -229,6 +229,19 @@ class PromptChatTests(unittest.TestCase):
             chat.answer(llm, "S", [{"role": "user", "text": "go", "mode": "prompt"}], [], 2000)
         self.assertIn("cut off", str(caught.exception))
         self.assertEqual(llm.payloads[0]["max_tokens"], chat.PROMPT_TOKENS)
+        self.assertEqual(llm.payloads[1]["max_tokens"], 8000)  # retried once with more room
+        self.assertEqual(len(llm.payloads), 2)
+        # an Auto turn (no mode on the message) also gets the room, and a retry that fits is used
+        class CutOnce(FakeLLM):
+            def h3_chat_completion(self, payload):
+                self.payloads.append(payload)
+                if len(self.payloads) == 1:
+                    return {"choices": [{"message": {"content": ""}, "finish_reason": "length"}], "usage": {}}
+                return {"choices": [{"message": {"content": json.dumps({"reply": "ok", "prompts": ["P"]})}}]}
+        llm = CutOnce([])
+        out = chat.answer(llm, "S", [{"role": "user", "text": "▶ Auto 1/3", "note": "[AUTO 1/3: ...]"}], [], 2000)
+        self.assertIn("P", json.dumps(out))
+        self.assertEqual([p["max_tokens"] for p in llm.payloads], [chat.PROMPT_TOKENS, 8000])
         llm = FakeLLM([json.dumps({"reply": "hi", "prompts": []})])
         chat.answer(llm, "S", [{"role": "user", "text": "hola", "mode": "chat"}], [], 2000)
         self.assertEqual(llm.payloads[0]["max_tokens"], 2000)

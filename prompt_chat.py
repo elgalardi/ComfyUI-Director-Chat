@@ -1807,6 +1807,7 @@ def clean_usage(usage):
     return out
 
 
+CUT_OFF_RETRY_TOKENS = 16000  # an answer cut off by its limit is asked once more with up to this much room
 PROMPT_TOKENS = 4000  # a Prompt, Continue or Auto turn gets at least this much room (only what is written is billed)
 SAVER_KEEP = 2  # saver mode: the prompts of the last 2 replies go in full, older ones as one line each
 SAVER_VIDEO_FRAMES = 3  # and 3 frames per reference video instead of 6
@@ -1961,7 +1962,7 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
                 said = json.dumps({"reply": message["text"], "prompts": prompts}, ensure_ascii=False)
             chat.append({"role": "assistant", "content": said})
     tokens = max(int(max_tokens), REASONING_TOKENS) if reasoning else int(max_tokens)  # thinking needs room
-    if asked.get("mode") in ("prompt", "continue") or auto:
+    if asked.get("mode") in ("prompt", "continue") or auto or "[AUTO " in str(asked.get("note") or ""):
         tokens = max(tokens, PROMPT_TOKENS)  # a full H3 prompt plus the reply must fit, or the JSON breaks
     payload = {"messages": chat, "max_tokens": tokens, "temperature": float(temperature),
                "seed": len(messages), "reasoning": {"enabled": bool(reasoning)}}
@@ -1969,14 +1970,28 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
         payload["response_format"] = {"type": "json_schema", "json_schema": {
             "name": "h3_prompt_chat", "strict": True,
             "schema": _SCHEMA_AUTO if auto else _SCHEMA_FULL if script is not None else _SCHEMA}}
-    result = sd._external_llm_request(llm, payload)
-    if extras is not None:
-        extras["usage"] = usage_info(result)
-    out = parse_full(sd._completion_content(result, payload, llm, "Director Chat"))
-    finish = str((((result or {}).get("choices") or [{}])[0] or {}).get("finish_reason") or "").lower()
-    if finish in ("length", "max_tokens") and not out["prompts"]:
-        raise RuntimeError(f"the answer was cut off at {tokens} tokens before the prompt was complete. Raise Max "
-                           "tokens in Settings, or ask for a shorter clip.")
+    def ask_once(body):
+        result = sd._external_llm_request(llm, body)
+        if extras is not None:
+            extras["usage"] = usage_info(result)
+        try:
+            text = sd._completion_content(result, body, llm, "Director Chat")
+        except RuntimeError as error:  # a thinking model that spent all its room thinking returns no text
+            if '"length"' in str(error) or "max_tokens" in str(error):
+                return None
+            raise
+        said = parse_full(text)
+        finish = str((((result or {}).get("choices") or [{}])[0] or {}).get("finish_reason") or "").lower()
+        return None if finish in ("length", "max_tokens") and not said["prompts"] else said
+
+    out = ask_once(payload)
+    if out is None and tokens < CUT_OFF_RETRY_TOKENS:  # cut off: once more with room to spare, without asking
+        payload = dict(payload, max_tokens=min(max(tokens * 2, 8000), CUT_OFF_RETRY_TOKENS))
+        out = ask_once(payload)
+    if out is None:
+        raise RuntimeError(f"the answer was cut off at {payload['max_tokens']} tokens before the prompt was "
+                           "complete, even after one retry with more room. Raise Max tokens in Settings, or "
+                           "turn Reasoning off.")
     moved = []
     for index, prompt in enumerate(out["prompts"]):
         out["prompts"][index], plan = plan_out_of_prompt(prompt)
