@@ -33,7 +33,7 @@ const STYLE = `
 .h3chat-card-bar{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 6px;
   background:rgba(90,170,119,.18);font-size:11px}
 .h3chat-row{display:flex;gap:6px}
-.h3chat-input{flex:1;resize:none;height:54px;box-sizing:border-box;padding:6px;border-radius:6px;font:inherit;
+.h3chat-input{flex:1;resize:none;height:auto;min-height:54px;align-self:stretch;box-sizing:border-box;padding:6px;border-radius:6px;font:inherit;
   color:inherit;background:var(--comfy-input-bg,#222);border:1px solid var(--border-color,#444)}
 .h3chat button{cursor:pointer;border:none;border-radius:6px;padding:5px 10px;font:inherit;color:#fff;background:#3b6ea8}
 .h3chat button.use{background:#2e8b57}
