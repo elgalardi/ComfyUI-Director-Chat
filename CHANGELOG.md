@@ -26,6 +26,10 @@
 - Image viewer: 🔍 on references and the browser, click on chat thumbnails.
 - ✎ renames a chat: the name shows in Previous chats, goes with exports and
   imports, and names the exported file.
+- System tab: 💾 saves your system prompt as ★ name (in ComfyUI/user, safe
+  from updates), 🗑 deletes it; a token counter shows the system prompt and
+  what goes with every message with the guides. Exported chats carry a ★
+  prompt's text.
 - Loose section names in a prompt (" detailed_description:", "Detailed
   description:") are written exactly; scraps a model leaves beside a real
   prompt ("reply_debug_placeholder") no longer show as cards.

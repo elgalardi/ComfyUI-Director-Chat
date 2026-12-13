@@ -35,24 +35,84 @@ SYSTEM_USER = "User"
 SYSTEM_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "system_prompts")
 
 
-def list_system_presets():
+OWN_MARK = "★ "  # your saved system prompts show with this mark, after the ready-made ones
+OWN_NAME_MAX = 60
+
+
+def own_system_folder():
+    """Where your saved system prompts live: ComfyUI's user folder, so updating the node never touches them."""
     try:
-        names = sorted(os.path.splitext(n)[0] for n in os.listdir(SYSTEM_FOLDER) if n.lower().endswith(".txt"))
+        import folder_paths
+        base = folder_paths.get_user_directory()
+    except Exception:  # noqa: BLE001 - outside ComfyUI (tests)
+        base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "user")
+    return os.path.join(base, "director_chat", "system_prompts")
+
+
+def own_name(name):
+    """A safe file name for a saved system prompt ("" when nothing usable is left)."""
+    name = str(name or "")
+    if name.startswith(OWN_MARK):
+        name = name[len(OWN_MARK):]
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", name)
+    return " ".join(name.split()).strip(" .")[:OWN_NAME_MAX]
+
+
+def _txt_names(folder):
+    try:
+        return sorted((os.path.splitext(n)[0] for n in os.listdir(folder) if n.lower().endswith(".txt")),
+                      key=str.lower)
     except OSError:
-        names = []
-    return [SYSTEM_USER] + names
+        return []
+
+
+def list_system_presets():
+    return ([SYSTEM_USER] + _txt_names(SYSTEM_FOLDER)
+            + [OWN_MARK + n for n in _txt_names(own_system_folder())])
 
 
 def load_system_preset(name):
-    """The text of a ready-made system prompt, or None for "User" or a name that is not there."""
-    name = os.path.basename(str(name or ""))
+    """The text of a ready-made or saved (★) system prompt, or None for "User" or a name that is not there."""
+    name = str(name or "")
+    if name.startswith(OWN_MARK):
+        folder, name = own_system_folder(), own_name(name)
+    else:
+        folder, name = SYSTEM_FOLDER, os.path.basename(name)
     if not name or name == SYSTEM_USER:
         return None
     try:
-        with open(os.path.join(SYSTEM_FOLDER, name + ".txt"), encoding="utf-8") as handle:
+        with open(os.path.join(folder, name + ".txt"), encoding="utf-8") as handle:
             return handle.read().strip()
     except OSError:
         return None
+
+
+def save_own_system(name, text):
+    """Saves (or replaces) one of your system prompts; returns its name as the selector shows it."""
+    clean = own_name(name)
+    if not clean or clean == SYSTEM_USER:
+        raise ValueError("give the system prompt a name")
+    if not str(text or "").strip():
+        raise ValueError("the system prompt is empty")
+    folder = own_system_folder()
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, clean + ".txt"), "w", encoding="utf-8") as handle:
+        handle.write(str(text).strip() + "\n")
+    return OWN_MARK + clean
+
+
+def delete_own_system(name):
+    """Deletes one of your saved system prompts (ready-made ones cannot be deleted)."""
+    if not str(name or "").startswith(OWN_MARK):
+        raise ValueError("only your own (★) system prompts can be deleted")
+    path = os.path.join(own_system_folder(), own_name(name) + ".txt")
+    if os.path.isfile(path):
+        os.remove(path)
+
+
+def estimate_tokens(text):
+    """About how many tokens a text costs (English with markup runs near 3.8 characters a token; ±10%)."""
+    return int(round(len(str(text or "")) / 3.8))
 
 
 CRAFT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "director_craft.txt")
@@ -2784,6 +2844,31 @@ def _register_routes():
     async def _system_preset(request):
         text = load_system_preset(request.query.get("name", ""))
         return web.json_response({"ok": text is not None, "text": text or ""})
+
+    @routes.get("/directorchat/system_presets")
+    async def _system_presets(request):
+        # the selector's names, and the token size of the guides that come after the system prompt
+        return web.json_response({"names": list_system_presets(),
+                                  "craft_tokens": estimate_tokens(load_craft()),
+                                  "adult_tokens": estimate_tokens(load_adult())})
+
+    @routes.post("/directorchat/system_preset_save")
+    async def _system_preset_save(request):
+        data = await request.json()
+        try:
+            name = save_own_system(data.get("name"), data.get("text"))
+        except (ValueError, OSError) as error:
+            return web.json_response({"ok": False, "error": str(error)})
+        return web.json_response({"ok": True, "name": name, "names": list_system_presets()})
+
+    @routes.post("/directorchat/system_preset_delete")
+    async def _system_preset_delete(request):
+        data = await request.json()
+        try:
+            delete_own_system(data.get("name"))
+        except (ValueError, OSError) as error:
+            return web.json_response({"ok": False, "error": str(error)})
+        return web.json_response({"ok": True, "names": list_system_presets()})
 
     @routes.get("/directorchat/inputs")
     async def _inputs(request):

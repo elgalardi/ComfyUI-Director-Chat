@@ -102,6 +102,17 @@ Three tabs:
   also first/last frame), H3 T2V (text to video) and H3 Image (text to image
   and edits). They are shown read-only. Drop a `.txt` in that folder and it
   becomes another choice.
+- **Your saved prompts (★)**: press 💾 next to the selector, give a name, and
+  the text is saved as `★ name`, ready in any workflow. They live in
+  `ComfyUI/user/director_chat/system_prompts/`, so updating the node never
+  deletes them. Edit one and press 💾 again to replace it (or give a new name
+  for a copy); saving from a ready-made prompt makes one of yours. 🗑 deletes
+  it (a second click confirms) and leaves its text in User. A chat you export
+  with a ★ prompt carries its text, and comes in as User where it is missing.
+
+Under the text, the size of the system prompt in tokens, and what really goes
+with every message once Director's Craft and Adult detail are added (an
+estimate, ±10%; the exact count is in the grey line under each reply).
 
 **Director's Craft** (Settings tab, on by default) adds a directing manual after
 the system prompt for video: golden rules (one action and one camera move per

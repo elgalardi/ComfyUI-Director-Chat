@@ -905,6 +905,9 @@ function exportChat(node) {
         const w = widget(node, name);
         if (w) settings[name] = w.value;
     }
+    if (String(settings.system_preset || "").startsWith(OWN_MARK) && presetTexts[settings.system_preset] !== undefined) {
+        settings.system_preset_text = presetTexts[settings.system_preset];  // a saved (★) prompt travels with the chat
+    }
     const data = {format: EXPORT_FORMAT, version: 1, saved: new Date().toISOString(), title: chatName(state),
                   name: state.name || "", messages: state.messages, chosen: state.chosen, sequence: state.sequence, settings};
     const stamp = data.saved.slice(0, 16).replace(/[T:]/g, "-");
@@ -937,7 +940,19 @@ async function importChat(node, file) {
     for (const name of EXPORT_SETTINGS) {
         const w = widget(node, name);
         if (!w || !(name in settings)) continue;
-        if (name === "system_preset" && Array.isArray(w.options?.values) && !w.options.values.includes(settings[name])) continue;
+        if (name === "system_preset" && Array.isArray(w.options?.values) && !w.options.values.includes(settings[name])) {
+            // a saved (★) prompt this ComfyUI does not have: its text comes in as your own (User)
+            if (typeof settings.system_preset_text === "string" && settings.system_preset_text.trim()) {
+                setWidget(node, "system_preset", "User");
+                setWidget(node, "system_prompt", settings.system_preset_text);
+                settings.system_prompt = settings.system_preset_text;
+            }
+            continue;
+        }
+        if (name === "system_prompt" && settings.system_preset_text && widget(node, "system_preset")?.value === "User"
+            && settings.system_prompt === settings.system_preset_text) {
+            continue;
+        }
         w.value = settings[name];
         w.callback?.(w.value);
     }
@@ -2405,12 +2420,130 @@ function stopAuto(node) {
 }
 
 const presetTexts = {};
+const OWN_MARK = "★ ";  // as in prompt_chat.py: your saved system prompts
+let presetInfo = null;  // {names, craft_tokens, adult_tokens} from the server
+
+async function loadPresetInfo(force = false) {
+    if (presetInfo && !force) return presetInfo;
+    try {
+        const r = await api.fetchApi("/directorchat/system_presets");
+        presetInfo = await r.json();
+    } catch {
+        presetInfo = presetInfo || {names: null, craft_tokens: 0, adult_tokens: 0};
+    }
+    return presetInfo;
+}
+
+const estimateTokens = text => Math.round(String(text || "").length / 3.8);  // as in prompt_chat.py (±10%)
+
+// under the System text: its size, and what really goes with every message (with the guides that are on)
+function showTokens(node) {
+    const ui = node.h3chat;
+    if (!ui.sysTokensEl) return;
+    const own = estimateTokens(ui.systemEl.value);
+    const preset = String(widget(node, "system_preset")?.value || "");
+    const craft = widget(node, "director_craft")?.value && !preset.toLowerCase().startsWith("h3 image")
+        ? (presetInfo?.craft_tokens || 0) : 0;
+    const adult = widget(node, "adult_detail")?.value ? (presetInfo?.adult_tokens || 0) : 0;
+    const n = v => v.toLocaleString();
+    ui.sysTokensEl.textContent = (craft || adult)
+        ? say(`System: ~${n(own)} tokens · con guías: ~${n(own + craft + adult)} tokens por mensaje`,
+              `System: ~${n(own)} tokens · with the guides: ~${n(own + craft + adult)} tokens per message`)
+        : say(`System: ~${n(own)} tokens por mensaje`, `System: ~${n(own)} tokens per message`);
+    ui.sysTokensEl.title = say("Estimación (±10%): cada modelo cuenta un poco distinto. Las guías son Director's Craft y Detalle adulto, si están activadas en Settings. Lo exacto sale en la línea gris bajo cada respuesta.",
+                               "Estimate (±10%): each model counts a little differently. The guides are Director's Craft and Adult detail, when on in Settings. The exact count is in the grey line under each reply.");
+}
+
+async function savePreset(node) {
+    const ui = node.h3chat;
+    const text = ui.systemEl.value.trim();
+    if (!text) { setStatus(node, ui.status, say("el system prompt está vacío", "the system prompt is empty")); return; }
+    const current = String(widget(node, "system_preset")?.value || "");
+    const input = el("input", "h3chat-ref-label");
+    input.type = "text";
+    input.maxLength = 60;
+    input.value = current.startsWith(OWN_MARK) ? current.slice(OWN_MARK.length) : "";
+    input.placeholder = say("Nombre para guardarlo (el mismo nombre lo reemplaza)", "Name to save it (the same name replaces it)");
+    input.style.flex = "1";
+    const ok = el("button", "", "OK");
+    const cancel = el("button", "quiet", "✕");
+    const row = ui.presetRow;
+    const hidden = [...row.children];
+    const close = () => { input.remove(); ok.remove(); cancel.remove(); hidden.forEach(c => { c.style.display = c.dataset.was || ""; }); };
+    const save = async () => {
+        const name = input.value.trim();
+        if (!name) { input.focus(); return; }
+        try {
+            const r = await api.fetchApi("/directorchat/system_preset_save", {method: "POST",
+                body: JSON.stringify({name, text})});
+            const data = await r.json();
+            if (!data.ok) throw new Error(data.error || "not saved");
+            presetTexts[data.name] = text;
+            ui.presetDirty = null;
+            if (presetInfo) presetInfo.names = data.names;
+            setPresetChoices(node, data.names);
+            setWidget(node, "system_preset", data.name);
+            close();
+            syncSystem(node, true);
+            setStatus(node, ui.status, say(`💾 guardado como ${data.name}`, `💾 saved as ${data.name}`));
+        } catch (error) {
+            setStatus(node, ui.status, say(`no se pudo guardar: ${error.message || error}`, `could not save: ${error.message || error}`));
+        }
+    };
+    hidden.forEach(c => { c.dataset.was = c.style.display; c.style.display = "none"; });
+    ok.onclick = save;
+    cancel.onclick = close;
+    input.addEventListener("keydown", e => {
+        e.stopPropagation();
+        if (e.key === "Enter") save();
+        if (e.key === "Escape") close();
+    });
+    row.append(input, ok, cancel);
+    input.focus();
+}
+
+async function deletePreset(node) {
+    const ui = node.h3chat;
+    const name = String(widget(node, "system_preset")?.value || "");
+    if (!name.startsWith(OWN_MARK)) return;
+    if (ui.deleteArmed !== name) {  // a second click confirms, no dialog
+        ui.deleteArmed = name;
+        ui.presetDelete.textContent = say("🗑 ¿borrar?", "🗑 delete?");
+        setTimeout(() => { if (ui.deleteArmed === name) { ui.deleteArmed = null; ui.presetDelete.textContent = "🗑"; } }, 4000);
+        return;
+    }
+    ui.deleteArmed = null;
+    ui.presetDelete.textContent = "🗑";
+    try {
+        const r = await api.fetchApi("/directorchat/system_preset_delete", {method: "POST", body: JSON.stringify({name})});
+        const data = await r.json();
+        if (!data.ok) throw new Error(data.error || "not deleted");
+        // its text stays as your own (User), so nothing you were using disappears
+        setWidget(node, "system_prompt", presetTexts[name] ?? ui.systemEl.value);
+        delete presetTexts[name];
+        if (presetInfo) presetInfo.names = data.names;
+        setPresetChoices(node, data.names);
+        setWidget(node, "system_preset", "User");
+        syncSystem(node, true);
+        setStatus(node, ui.status, say(`🗑 ${name} borrado (su texto quedó en User)`, `🗑 ${name} deleted (its text stays in User)`));
+    } catch (error) {
+        setStatus(node, ui.status, say(`no se pudo borrar: ${error.message || error}`, `could not delete: ${error.message || error}`));
+    }
+}
+
+// the selector's choices: the node's list plus your saved prompts (saved ones appear without a restart)
+function setPresetChoices(node, names) {
+    const preset = widget(node, "system_preset");
+    if (!preset || !Array.isArray(names) || !names.length) return;
+    if (preset.options) preset.options.values = names;
+}
 
 // the System tab shows your own text (User, editable) or the chosen ready-made prompt (read-only)
 async function syncSystem(node, changed = false) {
     const ui = node.h3chat;
     if (!ui.presetEl) return;
     const preset = widget(node, "system_preset");
+    if (!presetInfo) { await loadPresetInfo(); setPresetChoices(node, presetInfo?.names); }
     const choices = preset?.options?.values || ["User"];
     if (ui.presetEl.options.length !== choices.length || [...ui.presetEl.options].some((o, i) => o.value !== choices[i])) {
         ui.presetEl.replaceChildren(...choices.map(c => { const o = el("option", "", c); o.value = c; return o; }));
@@ -2418,10 +2551,12 @@ async function syncSystem(node, changed = false) {
     const name = choices.includes(preset?.value) ? preset.value : "User";
     ui.presetEl.value = name;
     const own = name === "User";
-    ui.systemEl.readOnly = !own;
-    ui.systemEl.style.opacity = own ? "" : "0.8";
+    ui.systemEl.readOnly = !own && !name.startsWith(OWN_MARK);
+    ui.systemEl.style.opacity = ui.systemEl.readOnly ? "0.8" : "";
+    if (ui.presetDelete) ui.presetDelete.style.display = name.startsWith(OWN_MARK) ? "" : "none";
     if (own) {
         if (changed || document.activeElement !== ui.systemEl) ui.systemEl.value = widget(node, "system_prompt")?.value ?? "";
+        showTokens(node);
         return;
     }
     if (presetTexts[name] === undefined) {
@@ -2433,7 +2568,11 @@ async function syncSystem(node, changed = false) {
             presetTexts[name] = "";
         }
     }
-    if (ui.presetEl.value === name) ui.systemEl.value = presetTexts[name];
+    if (changed) ui.presetDirty = null;
+    if (ui.presetEl.value === name && ui.presetDirty !== name && (changed || document.activeElement !== ui.systemEl)) {
+        ui.systemEl.value = presetTexts[name];
+    }
+    showTokens(node);
 }
 
 function buildFull(node, root, parts) {
@@ -2466,7 +2605,15 @@ function buildFull(node, root, parts) {
     systemEl.placeholder = SPANISH
         ? "Pega aquí tu system prompt: define para qué es el chat (referencia a video, imagen a video, texto a video, imágenes…) y la estructura de sus prompts. Vacío: el LLM solo conversa."
         : "Paste your system prompt here: it decides what the chat is for (reference-to-video, image-to-video, text-to-video, images…) and how its prompts are built. Empty: the LLM just talks.";
-    systemEl.oninput = () => { if (!systemEl.readOnly) setWidget(node, "system_prompt", systemEl.value); };
+    systemEl.oninput = () => {
+        const preset = String(widget(node, "system_preset")?.value || "");
+        if (!systemEl.readOnly && !preset.startsWith(OWN_MARK)) setWidget(node, "system_prompt", systemEl.value);
+        if (preset.startsWith(OWN_MARK)) {
+            node.h3chat.presetDirty = preset;  // unsaved edits of a saved prompt are not overwritten
+            presetSave.textContent = say("💾 guardar cambios", "💾 save changes");
+        }
+        showTokens(node);
+    };
     // ready-made system prompts (the pack's system_prompts folder) or User: your own text
     const presetEl = el("select");
     presetEl.title = SPANISH
@@ -2474,8 +2621,18 @@ function buildFull(node, root, parts) {
         : "Which system prompt the LLM gets: User is your own text; the others are ready-made for MiniMax H3 (Ref2VA, I2V, T2V, image), shown read-only.";
     presetEl.onchange = () => { setWidget(node, "system_preset", presetEl.value); syncSystem(node, true); };
     const presetRow = el("div", "h3chat-tools");
-    presetRow.append(el("b", "", "System prompt"), presetEl);
-    systemField.append(presetRow, el("span", "h3chat-auto-info", SPANISH ? "Se aplica desde el próximo mensaje." : "Applies from the next message."), systemEl);
+    const presetSave = el("button", "quiet", "💾");
+    presetSave.title = say("Guardar este system prompt con un nombre: aparece en la lista con ★ y sirve en cualquier workflow. Se guarda en ComfyUI/user/director_chat/system_prompts, así que actualizar el nodo no lo borra. Con el nombre de uno tuyo, lo reemplaza; desde uno de fábrica, crea uno tuyo.",
+                           "Save this system prompt with a name: it shows in the list with ★ and works in any workflow. It is kept in ComfyUI/user/director_chat/system_prompts, so updating the node never deletes it. With the name of one of yours it replaces it; from a ready-made one it makes one of yours.");
+    presetSave.onclick = () => { presetSave.textContent = "💾"; savePreset(node); };
+    const presetDelete = el("button", "quiet", "🗑");
+    presetDelete.title = say("Borrar este system prompt guardado (★). Pide confirmar con un segundo clic; su texto queda en User.",
+                             "Delete this saved (★) system prompt. A second click confirms; its text stays in User.");
+    presetDelete.style.display = "none";
+    presetDelete.onclick = () => deletePreset(node);
+    presetRow.append(el("b", "", "System prompt"), presetEl, presetSave, presetDelete);
+    const sysTokensEl = el("span", "h3chat-auto-info");
+    systemField.append(presetRow, el("span", "h3chat-auto-info", SPANISH ? "Se aplica desde el próximo mensaje." : "Applies from the next message."), systemEl, sysTokensEl);
     systemPane.append(systemField);
 
     // Settings: every switch of the chat, each with one line saying what it does
@@ -2485,7 +2642,7 @@ function buildFull(node, root, parts) {
         const row = el("label", "h3chat-option");
         const box = el("input");
         box.type = "checkbox";
-        box.onchange = () => setWidget(node, name, box.checked);
+        box.onchange = () => { setWidget(node, name, box.checked); showTokens(node); };
         const text = el("div");
         text.append(el("b", "", title), el("span", "", line));
         row.append(box, text);
@@ -2557,7 +2714,7 @@ function buildFull(node, root, parts) {
     ui.showTab = show;
     systemEl.addEventListener("wheel", e => e.stopPropagation(), {passive: true});
     root.append(tabs, chatPane, scriptPane, systemPane, settingsPane);
-    Object.assign(ui, {reasoningEl, saverEl, refBar, refsEl, videosEl, audiosEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl, adultEl});
+    Object.assign(ui, {presetRow, presetDelete, sysTokensEl, reasoningEl, saverEl, refBar, refsEl, videosEl, audiosEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl, adultEl});
 }
 
 function build(node, keepChats, bin = true) {

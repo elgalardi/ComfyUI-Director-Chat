@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -210,6 +211,25 @@ class PromptChatTests(unittest.TestCase):
         self.assertEqual(len(sd._send_dropping_unsupported(owner, payload, send) and sent), 3)  # remembered: no retry
         with self.assertRaises(RuntimeError):  # other errors still fail
             sd._send_dropping_unsupported(Owner(), payload, lambda body: (_ for _ in ()).throw(RuntimeError("HTTP 401")))
+
+    def test_saved_system_prompts(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(chat, "own_system_folder", lambda: folder):
+            name = chat.save_own_system("Mi Ref2VA / novela", "RULES\n")
+            self.assertEqual(name, "★ Mi Ref2VA novela")
+            self.assertIn(name, chat.list_system_presets())
+            self.assertEqual(chat.load_system_preset(name), "RULES")
+            self.assertTrue(chat.resolve_system(name, "ignored", craft=False).startswith("RULES"))
+            self.assertEqual(chat.save_own_system("★ Mi Ref2VA novela", "NEW"), name)  # same name replaces
+            self.assertEqual(chat.load_system_preset(name), "NEW")
+            with self.assertRaises(ValueError):
+                chat.delete_own_system("H3 Ref2VA (reference to video)")  # ready-made ones stay
+            with self.assertRaises(ValueError):
+                chat.save_own_system("  ", "x")
+            chat.delete_own_system(name)
+            self.assertNotIn(name, chat.list_system_presets())
+            self.assertIsNone(chat.load_system_preset(name))
+        self.assertEqual(chat.estimate_tokens("x" * 380), 100)
 
     def test_stray_items_in_the_prompts_list(self):
         real = "subject_definitions:\n<Subject 1> is the woman. summary: a scene."
