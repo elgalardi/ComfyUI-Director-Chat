@@ -555,6 +555,21 @@ def script_block(script, seconds):
     return block
 
 
+_SECTION_FIX = re.compile(r"^[ \t#>*_-]*(subject[ _]definitions|summary|retention[ _]analysis|detailed[ _]description|"
+                          r"overall[ _]soundscape|non[ _-]?diegetic[ _]music|integrated[ _]multimodal[ _]description)"
+                          r"[ \t*_]*:", re.I | re.M)
+
+
+def clean_prompt_list(prompts):
+    """Section names written loosely (" detailed_description:", "Detailed description:") get their exact form, and
+    scraps a model leaves beside a real prompt ("reply_debug_placeholder") are dropped."""
+    fixed = [_SECTION_FIX.sub(lambda m: re.sub(r"[ -]+", "_", m.group(1).lower()).replace("nondiegetic", "non_diegetic")
+                              + ":", p) for p in prompts]
+    if any(len(p) >= 200 for p in fixed):
+        fixed = [p for p in fixed if len(p.strip()) >= 40]
+    return fixed
+
+
 _SCHEMA_KEYS = {"reply", "prompts", "prompt_clips", "script", "breakdown", "verdict", "problem", "continue"}
 
 
@@ -578,6 +593,7 @@ def parse_full(content):
                 prompts = [prompts] if isinstance(prompts, str) else prompts
                 # stray field names or scraps some models leave in the list ("reply", "prompts") are not prompts
                 prompts = [p for p in prompts if isinstance(p, str) and p.strip().lower() not in _SCHEMA_KEYS]
+                prompts = clean_prompt_list(prompts)
                 numbers = data.get("prompt_clips") if isinstance(data.get("prompt_clips"), list) else []
                 for index, prompt in enumerate(prompts):
                     if str(prompt).strip():

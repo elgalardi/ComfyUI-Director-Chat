@@ -217,6 +217,12 @@ class PromptChatTests(unittest.TestCase):
         self.assertEqual(out["prompts"], [real])
         out = chat.parse_full(json.dumps({"reply": "ok", "prompts": {"prompt": real}}))
         self.assertEqual(out["prompts"], [real])
+        long = "subject_definitions:\nA\n\n detailed_description:\n" + "word " * 60 + "\nDetailed description: x\nnon-diegetic music: N/A"
+        out = chat.parse_full(json.dumps({"reply": "ok", "prompts": [long, "reply_debug_placeholder"]}))
+        self.assertEqual(len(out["prompts"]), 1)
+        self.assertIn("\ndetailed_description:\n", out["prompts"][0])
+        self.assertIn("\ndetailed_description: x", out["prompts"][0])
+        self.assertIn("\nnon_diegetic_music: N/A", out["prompts"][0])
 
     def test_cut_off_answers_and_prompt_room(self):
         class Cut(FakeLLM):

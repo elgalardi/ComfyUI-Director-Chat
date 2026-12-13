@@ -26,6 +26,9 @@
 - Image viewer: 🔍 on references and the browser, click on chat thumbnails.
 - ✎ renames a chat: the name shows in Previous chats, goes with exports and
   imports, and names the exported file.
+- Loose section names in a prompt (" detailed_description:", "Detailed
+  description:") are written exactly; scraps a model leaves beside a real
+  prompt ("reply_debug_placeholder") no longer show as cards.
 - Fix: Auto turns now get the 4000-token room too (they carry no mode). An
   answer cut off by its limit (or a thinking model that spent it all
   thinking) is asked once more with more room, without stopping the run.
