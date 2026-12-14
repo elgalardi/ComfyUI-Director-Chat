@@ -80,7 +80,7 @@ Three tabs:
   of MiniMax H3 Reference to Video (Ref2VA only; it takes 3 at most).
 - **System**: the system prompt.
 - **Settings**: every switch, each with a line saying what it does:
-  Director's Craft, Adult detail, send the clip as video, reasoning, wait for
+  Director's Craft, send the clip as video, reasoning, wait for
   the chat and max tokens.
 
 > **Tip: stop before you change anything.** While the chat waits for you,
@@ -111,7 +111,7 @@ Three tabs:
   with a ★ prompt carries its text, and comes in as User where it is missing.
 
 Under the text, the size of the system prompt in tokens, and what really goes
-with every message once Director's Craft and Adult detail are added (an
+with every message once Director's Craft is added (an
 estimate, ±10%; the exact count is in the grey line under each reply).
 
 **Director's Craft** (Settings tab, on by default) adds a directing manual after
@@ -154,23 +154,6 @@ video and the LLM is told the scene length.
 - With `wait_for_chat` off, the last chosen prompt goes on without waiting
   (for queuing several runs).
 - **Stop** or ComfyUI's Cancel ends a waiting chat.
-
-**Adult detail (NSFW)** (Settings, off by default) is for adult content between
-consenting adults, in any style (photoreal, anime, 3D: it is about precision,
-not photorealism). With it on, the LLM names intimate anatomy with precise
-anatomical terms instead of vague words (which make the video model
-improvise), describes what the camera sees (size and proportion, shape, skin
-tone, body hair, state), defines it once per character and repeats it word for
-word in every clip, spells out visibility, framing, light, contact points
-and one movement at a time, and writes the act itself as clearly as the
-bodies: penetration (what, from where, how deep, visible or not), rubbing and
-friction (which surfaces, direction, pressure, speed), oral and manual
-contact, rhythm and how the bodies respond, kept the same across
-continuation clips. It works with any preset and lives in
-`adult_craft.txt`. Fixed limits that the file cannot change always come with
-it: adults only (18+, adult features), consenting. Some LLMs with content
-filters may still soften it; a model trained for adult content renders it
-best.
 
 **Send the clip as video** (Settings, off by default): 🎞 Continue and the
 Auto review also send the clip itself, 480p with its sound, to LLMs that take
@@ -255,7 +238,7 @@ no reasoning · 8,014 → 1,281 tokens
   Some models always think, even with Reasoning off in Settings; this line is
   how you know. The number after it is how many tokens the thinking took.
 - **First number (sent)**: everything the node sent to the LLM for this one
-  answer: the system prompt, Director's Craft, Adult detail when on, the
+  answer: the system prompt, Director's Craft when on, the
   notes about your references, the pictures (each one counts as a few hundred
   tokens) and **the whole conversation so far**. The LLM has no memory of its
   own: it reads the whole chat again every time.

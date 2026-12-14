@@ -7,7 +7,7 @@
   Node names, web routes and the attachment folder changed so both packs can
   be installed together; old workflows open with the new nodes automatically.
 - Everything the chat had: 💬 Chat / ✦ Prompt / 🎞 Continue, Auto with Review,
-  Director's Craft, Adult detail, the clip sent as video, the input browser,
+  Director's Craft, the clip sent as video, the input browser,
   export/import and the H3 system prompts.
 - Audio samples: three slots under the pictures for voices and sounds, chosen
   from ComfyUI/input with the same browser (audio files, their length, ▶ to
@@ -19,10 +19,8 @@
   take the sound to an Audio slot). The LLM sees 6 frames of each; outputs
   `video_1/2` (24 fps, 768 short edge) and `video_audio_1/2` go to Ref2VA.
   The audio samples' `<Audio N>` follow the videos' sounds, as in H3.
-- Adult realism is now **Adult detail (NSFW)**: it is about precision in any
-  style (photoreal, anime, 3D), and it now also covers the act itself
-  (penetration, rubbing and friction, oral and manual, rhythm, response).
-  The setting keeps its saved value.
+- No adult guide in the node: adult content, if wanted, goes in your own
+  system prompt (💾 saves it).
 - Image viewer: 🔍 on references and the browser, click on chat thumbnails.
 - ✎ renames a chat: the name shows in Previous chats, goes with exports and
   imports, and names the exported file.

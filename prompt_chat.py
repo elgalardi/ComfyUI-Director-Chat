@@ -132,37 +132,14 @@ def craft_applies(preset):
     return not str(preset or "").lower().startswith("h3 image")
 
 
-ADULT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "adult_craft.txt")
-# Fixed, not in the editable file: it always comes with Adult detail.
-ADULT_LIMITS = ("ABSOLUTE LIMITS (always, whatever else is asked): every person in a sexual or nude scene is an "
-                "adult, 18 or older, described with clearly adult features and bodies. Never describe or imply a "
-                "minor, never use words or features that suggest someone younger (child, teen, schoolgirl, "
-                "petite-as-young, childlike body), and never sexualize anyone who could read as under 18. All "
-                "sexual activity is between consenting adults. If a request breaks these limits, refuse that part "
-                "in one line and offer an adult alternative.")
-
-
-def load_adult():
-    """Adult detail: precise anatomy and sexual action for adult scenes, in any style (adult_craft.txt), and the
-    fixed limits."""
-    try:
-        with open(ADULT_FILE, encoding="utf-8") as handle:
-            text = handle.read().strip()
-    except OSError:
-        text = ""
-    return (text + "\n\n" + ADULT_LIMITS).strip()
-
-
-def resolve_system(preset, text, craft=False, adult=False):
+def resolve_system(preset, text, craft=False):
     """The system prompt in use: the chosen ready-made one, or the user's own text; with craft, Director's Craft
-    follows it (video presets); with adult, Adult detail (any preset)."""
+    follows it (video presets)."""
     loaded = load_system_preset(preset)
     system = loaded if loaded is not None else str(text or "")
     blocks = [system.rstrip()]
     if craft and craft_applies(preset):
         blocks.append(load_craft())
-    if adult:
-        blocks.append(load_adult())
     return "\n\n".join(b for b in blocks if b).strip() if len(blocks) > 1 else system
 
 _JSON_RULE = ("\n\nCHAT FORMAT: this is a conversation. Return JSON {\"reply\": \"...\", \"prompts\": [...]}. "
@@ -1817,7 +1794,7 @@ LITE_CHAT = ("You are a film director talking with the user about a short video 
              "what is missing and suggest concrete choices for the story, characters, place, light, shots, "
              "movement and dialogue. Use the reference pictures, voices and videos you are told about. Do not write "
              "a video prompt in this turn and do not use prompt sections or headings: the user presses the Prompt "
-             "button when they want it. " + ADULT_LIMITS)
+             "button when they want it.")
 PROMPT_SECTIONS = ("subject_definitions", "summary", "retention_analysis", "detailed_description",
                    "overall_soundscape", "non_diegetic_music", "integrated_multimodal_description")
 _SECTION_LINE = re.compile(r"^[ \t#>*_-]*(" + "|".join(PROMPT_SECTIONS) + r")[ \t*_]*:[ \t*_]*:?", re.I | re.M)
@@ -2571,11 +2548,6 @@ class DirectorChat(io.ComfyNode):
                                          "continuity, dialogue, light, rhythm, repairs) added after the system prompt "
                                          "for video. Left out with the H3 Image preset. Edit director_craft.txt to "
                                          "change it."),
-                io.Boolean.Input("adult_detail", default=False,
-                                 tooltip="Adult detail (NSFW): for adult scenes, in any style (photoreal, anime, 3D), "
-                                         "the LLM names and describes intimate anatomy and the act itself (penetration, "
-                                         "rubbing, rhythm, contact) precisely and the same in every clip (adult_craft.txt). "
-                                         "Fixed limits: adults only, consenting."),
             ] + ([io.Boolean.Input("send_video", default=False,
                                    tooltip="🎞 Continue and the Auto review also send the clip itself (480p, with "
                                            "sound) to LLMs that take video (e.g. Gemini on OpenRouter). If the LLM "
@@ -2608,7 +2580,7 @@ class DirectorChat(io.ComfyNode):
     @classmethod
     def execute(cls, llm=None, reference_images=None, seconds_per_scene=None, system_prompt=DEFAULT_SYSTEM_PROMPT,
                 wait_for_chat=True, reasoning=False, max_tokens=2000, chat_state="", skill=SKILL_NONE, references="",
-                script="", system_preset=SYSTEM_USER, director_craft=True, adult_detail=False, send_video=False,
+                script="", system_preset=SYSTEM_USER, director_craft=True, send_video=False,
                 audio_refs="", video_refs="", saver=False, unique_id=None, **_ignored):
         state = _state(chat_state)
         refs = references_from(references) if cls.SKILLS else None
@@ -2627,7 +2599,7 @@ class DirectorChat(io.ComfyNode):
                             refs=refs, continued=state["cont"], audios=audios, videos=videos)
         if llm is None:
             raise RuntimeError("Director Chat: connect an LLM model.")
-        settings = {"system": resolve_system(system_preset, system_prompt, director_craft, adult_detail),
+        settings = {"system": resolve_system(system_preset, system_prompt, director_craft),
                     "reasoning": bool(reasoning), "video": bool(send_video), "saver": bool(saver),
                     "auto_pictures": cls.SKILLS, "continuation": cls.SKILLS and cls.BIN,
                     "seconds": max(1.0, float(seconds_per_scene)) if seconds_per_scene else None}
@@ -2775,8 +2747,7 @@ def _register_routes():
         settings = {}
         if data.get("system") is not None or data.get("system_preset") is not None:
             settings["system"] = resolve_system(data.get("system_preset"), data.get("system"),
-                                                data.get("director_craft") is not False,
-                                                bool(data.get("adult_detail")))
+                                                data.get("director_craft") is not False)
         if data.get("reasoning") is not None:
             settings["reasoning"] = bool(data["reasoning"])
         if data.get("send_video") is not None:
@@ -2849,8 +2820,7 @@ def _register_routes():
     async def _system_presets(request):
         # the selector's names, and the token size of the guides that come after the system prompt
         return web.json_response({"names": list_system_presets(),
-                                  "craft_tokens": estimate_tokens(load_craft()),
-                                  "adult_tokens": estimate_tokens(load_adult())})
+                                  "craft_tokens": estimate_tokens(load_craft())})
 
     @routes.post("/directorchat/system_preset_save")
     async def _system_preset_save(request):

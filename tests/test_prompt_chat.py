@@ -384,7 +384,7 @@ class PromptChatTests(unittest.TestCase):
         self.drive("50l", [("send", "hola", {"mode": "chat"}), ("send", "go", {"mode": "prompt"}), ("use", "P")],
                    llm=llm, settings={"system": "FULL RULES"})
         self.assertTrue(llm.payloads[0]["messages"][0]["content"].startswith("You are a film director talking"))
-        self.assertIn("18 or older", llm.payloads[0]["messages"][0]["content"])
+        self.assertNotIn("18 or older", llm.payloads[0]["messages"][0]["content"])
         self.assertTrue(llm.payloads[1]["messages"][0]["content"].startswith("FULL RULES"))
 
     def test_usage_under_each_reply(self):
@@ -504,12 +504,7 @@ class PromptChatTests(unittest.TestCase):
         self.assertEqual(chat.resolve_system("User", "Mine.", True), "Mine.\n\n" + craft)
         self.assertEqual(chat.resolve_system("User", "Mine.", False), "Mine.")
         self.assertNotIn("GOLDEN RULES", chat.resolve_system("H3 Image (text to image, edit)", "", True))
-        adult = chat.resolve_system("H3 Image (text to image, edit)", "", True, True)  # any preset
-        self.assertIn("ADULT DETAIL", adult)
-        self.assertTrue(adult.endswith(chat.ADULT_LIMITS))  # the fixed limits always come with it
-        self.assertNotIn("ADULT DETAIL", chat.resolve_system("User", "Mine.", True, False))
-        both = chat.resolve_system("User", "Mine.", True, True)
-        self.assertLess(both.index("GOLDEN RULES"), both.index("ADULT DETAIL"))
+        self.assertFalse(hasattr(chat, "ADULT_LIMITS"))  # no adult guide or fixed limits in the node
 
     def test_the_chosen_prompt_is_kept_for_the_clip_bin(self):
         chat._remember_choice("She smiles.", True, prompt_id="run-1")
@@ -618,10 +613,10 @@ class PromptChatTests(unittest.TestCase):
     def test_skill_input_only_on_the_full_chat(self):
         full = [i.id for i in chat.DirectorChat.define_schema().inputs]
         simple = [i.id for i in chat.DirectorChatSimple.define_schema().inputs]
-        self.assertEqual(full[-10:], ["skill", "references", "script", "system_preset", "director_craft", "adult_detail", "send_video", "audio_refs", "video_refs", "saver"])
+        self.assertEqual(full[-9:], ["skill", "references", "script", "system_preset", "director_craft", "send_video", "audio_refs", "video_refs", "saver"])
         self.assertNotIn("reference_images", full)  # the full chat has its own pictures
-        self.assertEqual(simple[-9:], ["skill", "references", "script", "system_preset", "director_craft",
-                                       "adult_detail", "audio_refs", "video_refs", "saver"])  # Simple: same chat, no Clip Bin
+        self.assertEqual(simple[-8:], ["skill", "references", "script", "system_preset", "director_craft",
+                                       "audio_refs", "video_refs", "saver"])  # Simple: same chat, no Clip Bin
         outputs = [o.id for o in chat.DirectorChat.define_schema().outputs]
         self.assertEqual(outputs, ["edit_prompt", "continuous_scene_count", "continue", "references"])
         opened = [o.id for o in chat.DirectorChatReferences.define_schema().outputs]
@@ -1001,7 +996,7 @@ class PromptChatTests(unittest.TestCase):
         self.assertTrue(chat.DirectorChat.validate_inputs(system_preset="deleted file"))
         for cls in (chat.DirectorChat, chat.DirectorChatSimple):
             inputs = [i.id for i in cls.define_schema().inputs]
-            tail = ["system_preset", "director_craft", "adult_detail"] + (["send_video"] if cls.BIN else [])
+            tail = ["system_preset", "director_craft"] + (["send_video"] if cls.BIN else [])
             if cls.SKILLS:
                 tail += ["audio_refs", "video_refs", "saver"]
             self.assertEqual(inputs[-len(tail):], tail)  # last: saved workflows keep their values

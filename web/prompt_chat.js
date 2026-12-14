@@ -383,7 +383,6 @@ async function post(node, action, text = "", images = undefined, extra = {}) {
     const saver = widget(node, "saver")?.value;
     const directorCraft = widget(node, "director_craft")?.value;
     const sendVideo = widget(node, "send_video")?.value;
-    const adultDetail = widget(node, "adult_detail")?.value;
     const references = node.h3chat.full ? readRefs(node) : undefined;
     const audioRefs = node.h3chat.full && widget(node, "audio_refs") ? readAudios(node) : undefined;
     const videoRefs = node.h3chat.full && widget(node, "video_refs") ? readVideos(node) : undefined;
@@ -391,7 +390,7 @@ async function post(node, action, text = "", images = undefined, extra = {}) {
     try {
         const r = await api.fetchApi("/directorchat/action", {
             method: "POST", headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({node: node.h3chat.execId, action, text, system, system_preset: systemPreset, director_craft: directorCraft, adult_detail: adultDetail, send_video: sendVideo, reasoning, saver, images, references, script,
+            body: JSON.stringify({node: node.h3chat.execId, action, text, system, system_preset: systemPreset, director_craft: directorCraft, send_video: sendVideo, reasoning, saver, images, references, script,
                                   audio_refs: audioRefs, video_refs: videoRefs, ...extra}),
         });
         const data = await r.json();
@@ -895,7 +894,7 @@ function openSaved(node, index) {
 // ---- Export / import: the whole chat as a .json file, to load it again in any workflow ----
 const EXPORT_FORMAT = "h3_prompt_chat";
 const EXPORT_SETTINGS = ["system_preset", "system_prompt", "references", "reasoning", "max_tokens", "director_craft",
-                         "adult_detail", "send_video", "audio_refs", "video_refs", "saver"];
+                         "send_video", "audio_refs", "video_refs", "saver"];
 
 function exportChat(node) {
     const state = readState(node);
@@ -975,7 +974,7 @@ async function importChat(node, file) {
 const AUTO_MAX = 20;  // as in prompt_chat.py
 const SCRIPT_TAB = false;  // the Script tab (script, ▶ Clip, auto mode) is switched off for now
 const FULL_HIDDEN = ["system_prompt", "wait_for_chat", "max_tokens", "reasoning", "skill", "references", "script",
-                     "system_preset", "director_craft", "adult_detail", "send_video", "audio_refs", "video_refs", "saver"];
+                     "system_preset", "director_craft", "send_video", "audio_refs", "video_refs", "saver"];
 const MAX_REFS = 9;
 const MAX_AUDIOS = 3;  // MiniMax H3 Reference to Video: ref_audio_1..3 (<Audio 1..3>)
 const AUDIO_EXT = /\.(wav|mp3|flac|ogg|m4a|opus|aac)$/i;
@@ -2079,7 +2078,6 @@ function syncTools(node) {
     ui.waitEl.checked = widget(node, "wait_for_chat")?.value !== false;
     if (ui.craftEl) ui.craftEl.checked = widget(node, "director_craft")?.value !== false;
     if (ui.videoEl) ui.videoEl.checked = !!widget(node, "send_video")?.value;
-    if (ui.adultEl) ui.adultEl.checked = !!widget(node, "adult_detail")?.value;
     if (ui.saverEl) ui.saverEl.checked = !!widget(node, "saver")?.value;
     if (document.activeElement !== ui.tokensEl) ui.tokensEl.value = widget(node, "max_tokens")?.value ?? 2000;
 }
@@ -2421,7 +2419,7 @@ function stopAuto(node) {
 
 const presetTexts = {};
 const OWN_MARK = "★ ";  // as in prompt_chat.py: your saved system prompts
-let presetInfo = null;  // {names, craft_tokens, adult_tokens} from the server
+let presetInfo = null;  // {names, craft_tokens} from the server
 
 async function loadPresetInfo(force = false) {
     if (presetInfo && !force) return presetInfo;
@@ -2429,7 +2427,7 @@ async function loadPresetInfo(force = false) {
         const r = await api.fetchApi("/directorchat/system_presets");
         presetInfo = await r.json();
     } catch {
-        presetInfo = presetInfo || {names: null, craft_tokens: 0, adult_tokens: 0};
+        presetInfo = presetInfo || {names: null, craft_tokens: 0};
     }
     return presetInfo;
 }
@@ -2444,14 +2442,13 @@ function showTokens(node) {
     const preset = String(widget(node, "system_preset")?.value || "");
     const craft = widget(node, "director_craft")?.value && !preset.toLowerCase().startsWith("h3 image")
         ? (presetInfo?.craft_tokens || 0) : 0;
-    const adult = widget(node, "adult_detail")?.value ? (presetInfo?.adult_tokens || 0) : 0;
     const n = v => v.toLocaleString();
-    ui.sysTokensEl.textContent = (craft || adult)
-        ? say(`System: ~${n(own)} tokens · con guías: ~${n(own + craft + adult)} tokens por mensaje`,
-              `System: ~${n(own)} tokens · with the guides: ~${n(own + craft + adult)} tokens per message`)
+    ui.sysTokensEl.textContent = craft
+        ? say(`System: ~${n(own)} tokens · con la guía: ~${n(own + craft)} tokens por mensaje`,
+              `System: ~${n(own)} tokens · with the guide: ~${n(own + craft)} tokens per message`)
         : say(`System: ~${n(own)} tokens por mensaje`, `System: ~${n(own)} tokens per message`);
-    ui.sysTokensEl.title = say("Estimación (±10%): cada modelo cuenta un poco distinto. Las guías son Director's Craft y Detalle adulto, si están activadas en Settings. Lo exacto sale en la línea gris bajo cada respuesta.",
-                               "Estimate (±10%): each model counts a little differently. The guides are Director's Craft and Adult detail, when on in Settings. The exact count is in the grey line under each reply.");
+    ui.sysTokensEl.title = say("Estimación (±10%): cada modelo cuenta un poco distinto. La guía es Director's Craft, si está activada en Settings. Lo exacto sale en la línea gris bajo cada respuesta.",
+                               "Estimate (±10%): each model counts a little differently. The guide is Director's Craft, when on in Settings. The exact count is in the grey line under each reply.");
 }
 
 async function savePreset(node) {
@@ -2653,9 +2650,6 @@ function buildFull(node, root, parts) {
     const craftEl = option("director_craft", say("Director's Craft (video)", "Director's Craft (video)"),
         say("Manual de dirección (puesta en escena, cámara, continuidad, diálogo, luz, ritmo, reparaciones) que se suma al system prompt para video. No se usa con H3 Image. Se edita en director_craft.txt.",
             "Directing manual (staging, camera, continuity, dialogue, light, rhythm, repairs) added to the system prompt for video. Not used with H3 Image. Edit director_craft.txt."), true);
-    const adultEl = option("adult_detail", say("Detalle adulto (NSFW)", "Adult detail (NSFW)"),
-        say("Para escenas adultas, en cualquier estilo (realista, anime, 3D): el LLM describe con precisión la anatomía íntima (términos anatómicos, tamaño, forma, tono, vello, estado, visibilidad) y el acto mismo (penetración, roce y frote, oral y manual, ritmo, reacción del cuerpo), y lo repite igual en cada clip. Límites fijos: solo adultos, con consentimiento. Se edita en adult_craft.txt. Algunos LLM con filtro pueden suavizarlo.",
-            "For adult scenes, in any style (photoreal, anime, 3D): the LLM describes intimate anatomy (anatomical terms, size, shape, tone, hair, state, visibility) and the act itself (penetration, rubbing and friction, oral and manual, rhythm, how the bodies respond) precisely, the same in every clip. Fixed limits: adults only, consenting. Edit adult_craft.txt. Some filtered LLMs may soften it."), false);
     const videoEl = option("send_video", say("Enviar video del clip (Clip Bin)", "Send the clip as video (Clip Bin)"),
         say("🎞 Continuar y el Review mandan también el clip en video (480p, con sonido) a LLMs que lo aceptan, como Gemini en OpenRouter: ve movimiento, sincronía de labios y quién habla. Si el LLM no lo acepta, se usan los frames.",
             "🎞 Continue and the review also send the clip as video (480p, with sound) to LLMs that take it, like Gemini on OpenRouter: it sees motion, lip-sync and who speaks. If the LLM does not take it, the frames are used."), false);
@@ -2714,7 +2708,7 @@ function buildFull(node, root, parts) {
     ui.showTab = show;
     systemEl.addEventListener("wheel", e => e.stopPropagation(), {passive: true});
     root.append(tabs, chatPane, scriptPane, systemPane, settingsPane);
-    Object.assign(ui, {presetRow, presetDelete, sysTokensEl, reasoningEl, saverEl, refBar, refsEl, videosEl, audiosEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl, adultEl});
+    Object.assign(ui, {presetRow, presetDelete, sysTokensEl, reasoningEl, saverEl, refBar, refsEl, videosEl, audiosEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl});
 }
 
 function build(node, keepChats, bin = true) {
