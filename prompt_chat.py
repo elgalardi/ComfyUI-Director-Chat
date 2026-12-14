@@ -10,6 +10,7 @@ reasoning lets the LLM think first. Direction Controls are not used here: the co
 workflow with that prompt and no waiting. With wait_for_chat off the node never waits: it passes the last chosen
 prompt on, which suits queuing several runs. ComfyUI's Cancel (or the node's Stop) ends a waiting chat."""
 import json
+import math
 import os
 import queue
 import re
@@ -237,6 +238,51 @@ MODE_NOTES = {  # what the user asked for with the button they pressed (told wit
                 "clip without a cut from its last frame (shown above), unless the user's words say otherwise. Do not "
                 "ask for permission or confirmation: write it.",
 }
+
+
+# SimpleH3Chain's masked continuation (masked_av, transfer_av, composed_av; also its default when the workflow
+# has no Context node): the clip's selected length is H3's raw length, and its first 39 frames repeat the end of
+# the previous clip, fixed, then are cut away. Other context types add the overlap or start after a cut.
+MASKED_CONTEXT_TYPES = ("masked_av", "transfer_av", "composed_av")
+MASKED_CONTEXT_FRAMES = 39
+
+
+def continue_overlap(graph):
+    """Frames of the previous clip repeated at the head of a continued clip, read from the workflow (0: none)."""
+    if not isinstance(graph, dict):
+        return 0
+    nodes = [n for n in graph.values() if isinstance(n, dict)]
+    contexts = [n for n in nodes if n.get("class_type") == "SimpleH3ChainContext"]
+    if contexts:
+        kinds = {(n.get("inputs") or {}).get("context_type", "masked_av") for n in contexts}
+        masked = any(not isinstance(k, str) or k in MASKED_CONTEXT_TYPES for k in kinds)
+        return MASKED_CONTEXT_FRAMES if masked else 0
+    simple = any(str(n.get("class_type", "")).startswith("SimpleH3") for n in nodes)
+    return MASKED_CONTEXT_FRAMES if simple else 0
+
+
+def h3_frames(seconds):
+    """The frames H3 makes for a length in seconds (24 fps, rounded up to its 17k+5 grid, 362 at most)."""
+    wanted = max(5, int(math.ceil(float(seconds) * 24 - 1e-9)))
+    return min(362, wanted + (5 - wanted % 17) % 17)
+
+
+def overlap_note(seconds, overlap):
+    """Continue: the first part of the clip is the end of the previous one; only the rest is new."""
+    if not overlap or not seconds:
+        return ""
+    total = h3_frames(seconds)
+    if total <= overlap:
+        return ""
+    head, whole, new = overlap / 24.0, total / 24.0, (total - overlap) / 24.0
+    return (f"\n\nCONTINUATION TIMING: a clip that continues the previous one (Continue) is {whole:.2f} s long, but "
+            f"its first {head:.1f} s are the last moment of the previous clip, repeated and fixed, and they are cut "
+            "away afterwards. In such a prompt, open [Shot 1] on that "
+            f"exact last state and motion, with no new action, no new line of dialogue and no cut before {head:.1f} s "
+            "(a line already being spoken may finish). The new part, the only part the viewer sees, runs from "
+            f"{head:.1f} s to the end: about {new:.1f} s. Plan the events, the dialogue and the length of the "
+            f"description for those {new:.1f} s; timestamps still count from 0 over the whole {whole:.2f} s. A new "
+            "scene (Use) is not cut: it uses its whole length.")
 
 
 def opening_note(total, standalone=False):
@@ -1889,7 +1935,7 @@ def short_prompts(messages, saver=False):
 
 
 def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7, seconds=10.0, reasoning=False,
-           auto_pictures=False, continuation=False, script=None, extras=None, auto=False, video=False,
+           auto_pictures=False, continuation=False, script=None, extras=None, auto=False, video=False, overlap=0,
            audios=None, videos=None, videos_content=None, saver=False):
     """One LLM turn over the whole conversation. Returns (reply, prompts). With script (the full chat) the LLM also
     numbers its prompts by script clip and may give a new script or breakdown: they go into extras."""
@@ -1916,7 +1962,7 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
     length += audio_note(audios, first=1 + sum(1 for tag in video_sound_tags(videos) if tag))
     length += ATTACHMENT_RULE
     chat = [{"role": "system", "content": str(system or "").strip()
-             + length + (CONTINUE_RULE if continuation else "")
+             + length + (CONTINUE_RULE + overlap_note(seconds, overlap) if continuation else "")
              + (script_block(script, seconds or 10.0) if script is not None else "")
              + (AUTO_RULE if auto else "")
              + ((_PLAIN_RULE_FULL if plain else _JSON_RULE_FULL) if script is not None
@@ -2154,7 +2200,7 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
             ask = lambda with_video: answer(  # noqa: E731
                 llm, settings.get("system"), session["messages"], content, max_tokens,
                 seconds=settings.get("seconds"), reasoning=settings.get("reasoning", False),
-                auto_pictures=settings.get("auto_pictures", False), continuation=settings.get("continuation", False),
+                auto_pictures=settings.get("auto_pictures", False), continuation=settings.get("continuation", False), overlap=settings.get("overlap", 0),
                 script=settings.get("script"), extras=extras, auto=auto, video=with_video,
                 audios=settings.get("audios"), videos=settings.get("videos"), videos_content=videos_content,
                 saver=bool(settings.get("saver")))
@@ -2562,7 +2608,7 @@ class DirectorChat(io.ComfyNode):
                     + [REFS.Output("references", tooltip="The pictures, audio and videos of the chat (and its "
                                                           "diagnostics) in one cable: connect it to Director Chat — "
                                                           "References, which opens it into its outputs.")],
-            hidden=[io.Hidden.unique_id],
+            hidden=[io.Hidden.unique_id, io.Hidden.prompt],
             is_output_node=True,
         )
 
@@ -2603,6 +2649,8 @@ class DirectorChat(io.ComfyNode):
                     "reasoning": bool(reasoning), "video": bool(send_video), "saver": bool(saver),
                     "auto_pictures": cls.SKILLS, "continuation": cls.SKILLS and cls.BIN,
                     "seconds": max(1.0, float(seconds_per_scene)) if seconds_per_scene else None}
+        if cls.SKILLS and cls.BIN:
+            settings["overlap"] = continue_overlap(getattr(getattr(cls, "hidden", None), "prompt", None))
         if cls.SKILLS:
             settings["references"] = refs  # the node's own pictures, updated live by the chat
             settings["audios"] = audios  # and its audio samples

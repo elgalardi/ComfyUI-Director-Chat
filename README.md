@@ -143,6 +143,14 @@ video and the LLM is told the scene length.
   across it and its last frame, each its own picture with its time, so it
   keeps identities, outfits, place, light and look. The Clip Bin folder is
   read from the workflow's Simple H3 Previous Clip or Clip Bin node.
+- **A continued clip is shorter than its seconds.** With SimpleH3Chain's
+  masked context (masked_av, its default) the first 39 frames (~1.6 s) of a
+  continued clip repeat the end of the previous one for a seamless join and
+  are cut away: 10 s gives ~8.5 s of new video. The chat reads the Context
+  node of the workflow and tells the LLM, so it opens on the previous clip's
+  last moment and puts the new action and dialogue in the part that stays
+  (hover 🎞 Continue to see the numbers). A new scene (Use) keeps its whole
+  length.
 
 ### Using prompts
 

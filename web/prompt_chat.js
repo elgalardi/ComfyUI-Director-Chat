@@ -611,6 +611,23 @@ function clearPending(node) {
 // Send 🎞 needs SimpleH3Chain's Clip Bin: its folder is read from Simple H3 Previous Clip or Clip Bin in the graph
 const BIN_NODES = ["SimpleH3PreviousClip", "SimpleH3ClipBin"];
 
+// Continue with SimpleH3Chain's masked context: the clip's first 39 frames repeat the previous one and are cut
+// away, so a continued clip is shorter than its seconds (as continue_overlap in prompt_chat.py)
+const MASKED_TYPES = ["masked_av", "transfer_av", "composed_av"];
+
+function continueSeconds(node) {
+    const nodes = [...(app.graph?._nodes || []), ...(node.graph && node.graph !== app.graph ? node.graph._nodes || [] : [])];
+    const contexts = nodes.filter(n => (n.type || n.comfyClass) === "SimpleH3ChainContext");
+    const masked = contexts.length
+        ? contexts.some(n => MASKED_TYPES.includes(n.widgets?.find(w => w.name === "context_type")?.value ?? "masked_av"))
+        : nodes.some(n => String(n.type || n.comfyClass || "").startsWith("SimpleH3"));
+    const seconds = Number(widget(node, "seconds_per_scene")?.value);
+    if (!masked || !seconds) return null;
+    const wanted = Math.max(5, Math.ceil(seconds * 24 - 1e-9));
+    const total = Math.min(362, wanted + ((5 - wanted % 17) % 17 + 17) % 17);
+    return total > 39 ? {whole: total / 24, head: 39 / 24, fresh: (total - 39) / 24} : null;
+}
+
 function binName(node) {
     const nodes = [...(app.graph?._nodes || []), ...(node.graph && node.graph !== app.graph ? node.graph._nodes || [] : [])];
     for (const type of BIN_NODES) {
@@ -2846,6 +2863,13 @@ function build(node, keepChats, bin = true) {
     sendClip.title = SPANISH
         ? "Pedir el prompt del siguiente clip, continuando el último clip del Bin sin corte. El LLM ve 4 momentos del clip y su último fotograma, cada uno como imagen aparte. Con Auto N: los N clips continúan solos."
         : "Ask for the next clip's prompt, carrying on the newest Clip Bin clip without a cut. The LLM sees 4 moments of the clip and its last frame, each its own picture. With Auto N: N clips carry on alone.";
+    const clipTitle = sendClip.title;
+    sendClip.onmouseenter = () => {
+        const t = continueSeconds(node);
+        sendClip.title = clipTitle + (t ? (SPANISH
+            ? `\n\nDuración: el clip continuado dura ${t.whole.toFixed(1)} s, pero los primeros ${t.head.toFixed(1)} s repiten el final del anterior para el empalme y se recortan: quedan ~${t.fresh.toFixed(1)} s nuevos. El LLM lo sabe y reparte la acción en esa parte.`
+            : `\n\nLength: the continued clip is ${t.whole.toFixed(1)} s, but its first ${t.head.toFixed(1)} s repeat the end of the previous one for the join and are cut away: ~${t.fresh.toFixed(1)} s are new. The LLM knows it and spreads the action over that part.`) : "");
+    };
     sendClip.onclick = () => startChain(node);
     const autoEl = el("input", "h3chat-auto");
     autoEl.type = "number";

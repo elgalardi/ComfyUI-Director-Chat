@@ -21,6 +21,10 @@
   The audio samples' `<Audio N>` follow the videos' sounds, as in H3.
 - No adult guide in the node: adult content, if wanted, goes in your own
   system prompt (💾 saves it).
+- Continue knows the join: with SimpleH3Chain's masked context the first
+  ~1.6 s of a continued clip repeat the previous one and are cut away; the
+  chat reads it from the workflow and tells the LLM to open on that moment
+  and fit the new action in the rest (shown on the 🎞 Continue tooltip).
 - Image viewer: 🔍 on references and the browser, click on chat thumbnails.
 - ✎ renames a chat: the name shows in Previous chats, goes with exports and
   imports, and names the exported file.

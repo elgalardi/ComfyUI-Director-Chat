@@ -344,6 +344,30 @@ class PromptChatTests(unittest.TestCase):
         self.assertIn("b", note)  # the plan for clip 2
         self.assertNotIn("CONTINUATION:", llm.payloads[0]["messages"][0]["content"])
 
+    def test_continued_clips_are_shorter_and_the_llm_knows(self):
+        masked = {"1": {"class_type": "SimpleH3ChainContext", "inputs": {"context_type": "masked_av"}}}
+        cut = {"1": {"class_type": "SimpleH3ChainContext", "inputs": {"context_type": "masked_cut"}}}
+        bare = {"1": {"class_type": "SimpleH3PreviousClip", "inputs": {}}}
+        self.assertEqual(chat.continue_overlap(masked), 39)
+        self.assertEqual(chat.continue_overlap(cut), 0)
+        self.assertEqual(chat.continue_overlap(bare), 39)  # SimpleH3Chain's default with no Context node
+        self.assertEqual(chat.continue_overlap({"1": {"class_type": "KSampler"}}), 0)
+        self.assertEqual(chat.continue_overlap(None), 0)
+        self.assertEqual(chat.h3_frames(10), 243)
+        note = chat.overlap_note(10, 39)
+        self.assertIn("10.12 s long", note)
+        self.assertIn("first 1.6 s", note)
+        self.assertIn("about 8.5 s", note)
+        self.assertEqual(chat.overlap_note(10, 0), "")
+        settings = {"system": "SYS", "seconds": 10.0, "overlap": 39}
+        llm = FakeLLM([json.dumps({"reply": "Sigue.", "prompts": ["NEXT"]})])
+        self.drive("51o", [("send", "sigue", {"mode": "continue"}), ("use", "P")], llm=llm, settings=settings)
+        self.assertIn("CONTINUATION TIMING", llm.payloads[0]["messages"][0]["content"])
+        settings = {"system": "SYS", "seconds": 10.0, "overlap": 39}
+        llm = FakeLLM([json.dumps({"reply": "Sigue.", "prompts": ["NEXT"]})])
+        self.drive("51p", [("send", "sigue", {"mode": "continue"}), ("use", "P")], llm=llm, settings=settings, bin=False)
+        self.assertNotIn("CONTINUATION TIMING", llm.payloads[0]["messages"][0]["content"])  # Simple: no Continue
+
     def test_plan_left_in_the_prompt_goes_to_the_reply(self):
         prompt = "subject_definitions:\nA\n\nnon_diegetic_music:\nN/A\n\n**Plan:**\nClip 1: they meet\nClip 2: they leave"
         clean, plan = chat.plan_out_of_prompt(prompt)
