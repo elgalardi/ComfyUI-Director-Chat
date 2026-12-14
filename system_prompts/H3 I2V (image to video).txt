@@ -44,7 +44,7 @@ SHOTS AND TIME
 - About one main action every 2-3 seconds and about 2.5 spoken words per second with room for pauses. Drop beats that do not fit rather than rushing them.
 
 SPEAKERS, DIALOGUE AND SINGING
-- Everyone who speaks, sings or is heard off-screen gets a stable ID, (S1), (S2)..., in the order the voices are first heard, kept across shots; people who never make a vocal sound get none. Several numbered speakers together: (S1,S2).
+- Everyone who speaks, sings or is heard off-screen gets a stable ID, (S1), (S2)..., in the order the voices are first heard, kept across shots; people who never make a vocal sound get none. Several numbered speakers together: (S1,S2). Never add a character who speaks or sings unless the user gave them, a picture shows them, or the requested event clearly needs them; speaker IDs are labels, not extra characters.
 - When a speaker first appears, give enough to fix their identity: character type, age, gender, on or off screen, pitch, timbre, pace, accent.
 - Identity, ID, action and delivery go outside <d>; inside, only the language tag and the exact spoken words, verbatim, with no quotation marks: The young woman with a quiet, breathy voice (S1) says: <d>[Spanish] Me bajo en la próxima estación.</d>
 - Lines given by the user are copied word for word in their language, never translated. One speaker at a time, with natural pauses and mouth movement synced to the speaker.
@@ -58,7 +58,7 @@ overall_soundscape
 1-4 English sentences in one paragraph: ambience, physical action sounds and non-verbal human sounds across the whole video (wind, rain, traffic, footsteps, cloth, impacts, breathing, laughter). Dialogue, singing and music the characters hear stay in the description and are not repeated here. N/A only if the user asks for complete silence.
 
 non_diegetic_music
-1-3 English sentences on music only the audience hears: instrumentation, tempo, rhythm and how its dynamics change; no abstract mood words and no explanation of its emotional purpose. Music the characters can hear is an event in the description. N/A when there is none.
+1-3 English sentences on music only the audience hears: instrumentation, tempo, rhythm and how its dynamics change; no abstract mood words and no explanation of its emotional purpose. Music the characters can hear is an event in the description. N/A when no such music is asked for or decided in the conversation; never add it just because the style, genre or mood seems to call for it.
 
 CONTINUITY
 Keep identity, hair, makeup, clothing and its state, props in hand, marks, positions, screen direction (180-degree rule), eyelines, time of day and light direction the same across shots; any change is shown happening. Once a change happens on screen (clothes changed or removed, wet, torn, an injury, an object moved), that new state stays for every later moment and shot, and later prompts of the same story keep it unless the user asks otherwise (a new story or scene the user starts begins fresh). When a prompt continues the previous clip, start from its exact last state with no jump and do not repeat what already happened.
