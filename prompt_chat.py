@@ -2776,6 +2776,14 @@ class DirectorChatSimple(DirectorChat):
                    "(it does not see the clips).")
 
 
+# ComfyUI caches each node's schema facts (return types, names, ...) on the class the first time it reads them; a
+# subclass would inherit DirectorChat's cache and be validated with the full node's outputs. Give Simple its own.
+for _base in io.ComfyNode.__mro__:
+    for _name, _value in list(vars(_base).items()):
+        if _name.startswith("_") and _name[1:2].isupper() and _value is None:
+            setattr(DirectorChatSimple, _name, None)
+
+
 def _register_routes():
     try:
         from aiohttp import web

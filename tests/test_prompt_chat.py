@@ -344,6 +344,11 @@ class PromptChatTests(unittest.TestCase):
         self.assertIn("b", note)  # the plan for clip 2
         self.assertNotIn("CONTINUATION:", llm.payloads[0]["messages"][0]["content"])
 
+    def test_simple_keeps_its_own_outputs(self):
+        self.assertEqual(len(chat.DirectorChat.RETURN_TYPES), 4)  # the full node is read first, as ComfyUI may
+        self.assertEqual(list(chat.DirectorChatSimple.RETURN_TYPES), ["STRING", "DIRECTOR_CHAT_REFS"])
+        self.assertEqual(list(chat.DirectorChatSimple.RETURN_NAMES), ["edit_prompt", "references"])
+
     def test_continued_clips_are_shorter_and_the_llm_knows(self):
         masked = {"1": {"class_type": "SimpleH3ChainContext", "inputs": {"context_type": "masked_av"}}}
         cut = {"1": {"class_type": "SimpleH3ChainContext", "inputs": {"context_type": "masked_cut"}}}
