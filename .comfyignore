@@ -1,3 +1,2 @@
-__pycache__/
-.git/
-.github/
+# Left out of the Comfy Registry package: the tests are for development only.
+tests/
