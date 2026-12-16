@@ -33,6 +33,7 @@ DEFAULT_SYSTEM_PROMPT = ""
 
 # Ready-made system prompts (this pack's system_prompts folder, one .txt each); "User" means the text you write
 SYSTEM_USER = "User"
+SYSTEM_DEFAULT = "H3 Ref2VA (reference to video)"  # what a new chat starts with
 SYSTEM_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "system_prompts")
 
 
@@ -65,6 +66,10 @@ def _txt_names(folder):
                       key=str.lower)
     except OSError:
         return []
+
+
+def default_system_preset():
+    return SYSTEM_DEFAULT if SYSTEM_DEFAULT in _txt_names(SYSTEM_FOLDER) else SYSTEM_USER
 
 
 def list_system_presets():
@@ -2585,11 +2590,11 @@ class DirectorChat(io.ComfyNode):
                                  tooltip="Let the LLM think before answering: slower and more tokens, often a better "
                                          "final prompt. Applies from the next message."),
             ] + extra + [
-                io.Combo.Input("system_preset", options=list_system_presets(), default=SYSTEM_USER,
+                io.Combo.Input("system_preset", options=list_system_presets(), default=default_system_preset(),
                                tooltip="Which system prompt the LLM gets: User is the text you write in system_prompt; "
                                        "the others are ready-made prompts for MiniMax H3 (Ref2VA, I2V, T2V, Image) "
                                        "from this pack's system_prompts folder."),
-                io.Boolean.Input("director_craft", default=True,
+                io.Boolean.Input("director_craft", default=False,
                                  tooltip="Director's Craft: a directing manual (staging, framing and camera, "
                                          "continuity, dialogue, light, rhythm, repairs) added after the system prompt "
                                          "for video. Left out with the H3 Image preset. Edit director_craft.txt to "
@@ -2626,7 +2631,7 @@ class DirectorChat(io.ComfyNode):
     @classmethod
     def execute(cls, llm=None, reference_images=None, seconds_per_scene=None, system_prompt=DEFAULT_SYSTEM_PROMPT,
                 wait_for_chat=True, reasoning=False, max_tokens=2000, chat_state="", skill=SKILL_NONE, references="",
-                script="", system_preset=SYSTEM_USER, director_craft=True, send_video=False,
+                script="", system_preset=SYSTEM_USER, director_craft=False, send_video=False,
                 audio_refs="", video_refs="", saver=False, unique_id=None, **_ignored):
         state = _state(chat_state)
         refs = references_from(references) if cls.SKILLS else None
@@ -2803,7 +2808,7 @@ def _register_routes():
         settings = {}
         if data.get("system") is not None or data.get("system_preset") is not None:
             settings["system"] = resolve_system(data.get("system_preset"), data.get("system"),
-                                                data.get("director_craft") is not False)
+                                                data.get("director_craft") is True)
         if data.get("reasoning") is not None:
             settings["reasoning"] = bool(data["reasoning"])
         if data.get("send_video") is not None:

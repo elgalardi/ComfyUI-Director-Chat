@@ -1029,6 +1029,9 @@ class PromptChatTests(unittest.TestCase):
             if cls.SKILLS:
                 tail += ["audio_refs", "video_refs", "saver"]
             self.assertEqual(inputs[-len(tail):], tail)  # last: saved workflows keep their values
+            defaults = {i.id: getattr(i, "default", None) for i in cls.define_schema().inputs}
+            self.assertEqual(defaults["system_preset"], "H3 Ref2VA (reference to video)")  # a new chat: Ref2VA
+            self.assertIs(defaults["director_craft"], False)  # the directing manual only when asked for
 
     def test_auto_plain_markers(self):
         out = chat.parse_full("Bien.\n[VERDICT error: la cara cambia]\n[CONTINUE yes]\n[PROMPT clip=2]\nP\n[/PROMPT]")

@@ -2093,7 +2093,7 @@ function syncTools(node) {
     ui.reasoningEl.checked = !!widget(node, "reasoning")?.value;
     syncSystem(node);
     ui.waitEl.checked = widget(node, "wait_for_chat")?.value !== false;
-    if (ui.craftEl) ui.craftEl.checked = widget(node, "director_craft")?.value !== false;
+    if (ui.craftEl) ui.craftEl.checked = widget(node, "director_craft")?.value === true;
     if (ui.videoEl) ui.videoEl.checked = !!widget(node, "send_video")?.value;
     if (ui.saverEl) ui.saverEl.checked = !!widget(node, "saver")?.value;
     if (document.activeElement !== ui.tokensEl) ui.tokensEl.value = widget(node, "max_tokens")?.value ?? 2000;
@@ -2666,7 +2666,7 @@ function buildFull(node, root, parts) {
     };
     const craftEl = option("director_craft", say("Director's Craft (video)", "Director's Craft (video)"),
         say("Manual de dirección (puesta en escena, cámara, continuidad, diálogo, luz, ritmo, reparaciones) que se suma al system prompt para video. No se usa con H3 Image. Se edita en director_craft.txt.",
-            "Directing manual (staging, camera, continuity, dialogue, light, rhythm, repairs) added to the system prompt for video. Not used with H3 Image. Edit director_craft.txt."), true);
+            "Directing manual (staging, camera, continuity, dialogue, light, rhythm, repairs) added to the system prompt for video. Not used with H3 Image. Edit director_craft.txt."), false);
     const videoEl = option("send_video", say("Enviar video del clip (Clip Bin)", "Send the clip as video (Clip Bin)"),
         say("🎞 Continuar y el Review mandan también el clip en video (480p, con sonido) a LLMs que lo aceptan, como Gemini en OpenRouter: ve movimiento, sincronía de labios y quién habla. Si el LLM no lo acepta, se usan los frames.",
             "🎞 Continue and the review also send the clip as video (480p, with sound) to LLMs that take it, like Gemini on OpenRouter: it sees motion, lip-sync and who speaks. If the LLM does not take it, the frames are used."), false);

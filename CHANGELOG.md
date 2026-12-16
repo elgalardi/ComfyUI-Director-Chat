@@ -94,3 +94,6 @@
 - Pictures, audio and videos each fold away on their own (▾ Imágenes · Audios · Videos, with their count); the slots go in that order.
 - Local Qwen provider: its CLIP loader now lives in the providers module (it
   was lost when the old directors were removed).
+- A new chat starts on the H3 Ref2VA system prompt with Director's Craft off.
+- `example_workflows/`: MiniMax H3 R2V, I2V and T2V with Director Chat (Simple), from
+  the official templates without subgraphs; they show up in ComfyUI's Templates.

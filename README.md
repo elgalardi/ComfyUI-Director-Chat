@@ -93,7 +93,7 @@ Three tabs:
 
 ### System prompts
 
-`system_preset` picks the system prompt:
+`system_preset` picks the system prompt (a new chat starts on H3 Ref2VA):
 
 - **User**: your own text. The chat starts with an empty system prompt; the
   one you paste decides what it is for and how its prompts are built.
@@ -114,7 +114,7 @@ Under the text, the size of the system prompt in tokens, and what really goes
 with every message once Director's Craft is added (an
 estimate, ±10%; the exact count is in the grey line under each reply).
 
-**Director's Craft** (Settings tab, on by default) adds a directing manual after
+**Director's Craft** (Settings tab, off by default) adds a directing manual after
 the system prompt for video: golden rules (one action and one camera move per
 shot, a visible end state for every action, behaviour instead of emotion
 words, what must not change repeated word for word, the speaker visible and
