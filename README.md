@@ -57,7 +57,7 @@ and Review) run on
 [ComfyUI-SimpleH3Chain](https://github.com/elgalardi/ComfyUI-SimpleH3Chain);
 its `example_workflows` have them ready (Ref2VA, I2V and T2V, one pass). The
 single-clip workflows in this pack's `example_workflows` need only Director
-Chat.
+Chat. The example workflows use the core node Model Attention Backend: they need a recent ComfyUI (0.38 or newer).
 
 What the Clip Bin does for the chat:
 
