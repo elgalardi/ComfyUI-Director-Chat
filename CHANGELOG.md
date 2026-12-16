@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-12-16)
 
 - First release on its own: the chat of ComfyUI-VisionPromptAssistant 4.0,
   renamed Director Chat, with its LLM providers and a prompt preview node.
