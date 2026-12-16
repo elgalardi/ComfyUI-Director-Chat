@@ -50,6 +50,30 @@ that uses the Clip Bin of ComfyUI-SimpleH3Chain (🎞 Continue, Auto, Review, th
 clip sent as video, the prompts kept with each clip), which shows only when
 that pack is installed. Everything else works with any model.
 
+### Continuity: Director Chat + SimpleH3Chain
+
+The continuity workflows (clips that carry on one another, 🎞 Continue, Auto
+and Review) run on
+[ComfyUI-SimpleH3Chain](https://github.com/elgalardi/ComfyUI-SimpleH3Chain);
+its `example_workflows` have them ready (Ref2VA, I2V and T2V, one pass). The
+single-clip workflows in this pack's `example_workflows` need only Director
+Chat.
+
+What the Clip Bin does for the chat:
+
+- Every finished clip goes to the **Clip Bin**, which keeps it with the
+  chat prompt that made it.
+- On 🎞 Continue (and each Auto turn) the chat takes the **newest clip of the
+  Bin** and sends the LLM still frames of it: four moments across the clip
+  and its last frame, each a separate picture with its time (Review uses 8
+  moments and the last frame). With *Send the clip as video* on, the clip
+  itself goes too. These frames are only for the LLM, so it keeps the same
+  people, outfits, place, light and look; they never go to H3 as references.
+- The LLM writes the next prompt, and on the H3 side Simple H3 Previous Clip
+  carries on that same clip (its saved latent), so the join is seamless. A
+  continued clip loses its first ~1.6 s, which overlap the previous one; the
+  chat tells the LLM.
+
 ## Director Chat
 
 Three tabs:
