@@ -1,5 +1,10 @@
 # Director Chat
 
+> **Note:** I'm not a professional developer. I built this for my own MiniMax H3
+> workflow, so it may have bugs or rough edges. If something breaks, please
+> open an issue with your workflow and the console error, and I'll do my best
+> to fix it.
+
 A chat with an LLM inside a ComfyUI node that writes and directs prompts. The
 workflow pauses at the chat: talk the idea through, ask for prompts, and press
 **Use** on the card you want. Only that prompt goes on, and the workflow
@@ -318,3 +323,10 @@ python custom_nodes/ComfyUI-Director-Chat/tests/test_prompt_chat.py
 ```
 
 The other files in `tests/` run the same way.
+
+## Support
+
+If this saves you time, you can buy me a coffee on
+[Ko-fi](https://ko-fi.com/davidgalardi). Thank you!
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/davidgalardi)
