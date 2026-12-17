@@ -154,7 +154,7 @@ class PromptChatTests(unittest.TestCase):
     def test_send_video_and_fallback_to_frames(self):
         names = ["vf_0.png", "vf_1.png"]
         originals = chat.attachment_url, chat.video_url
-        chat.attachment_url = lambda name: f"data:image/jpeg;base64,{name}"
+        chat.attachment_url = lambda name, subfolder=None: f"data:image/jpeg;base64,{name}"
         chat.video_url = lambda name: "data:video/mp4;base64,AAAA"
         self.addCleanup(lambda: (setattr(chat, "attachment_url", originals[0]), setattr(chat, "video_url", originals[1])))
         marker = {"clip": "take_0003.mp4", "times": [0, 9.9], "video": "clip_1.mp4"}
@@ -708,7 +708,7 @@ class PromptChatTests(unittest.TestCase):
 
     def test_attachments_sent_with_their_message_and_only_recent_ones_shown(self):
         original = chat.attachment_url
-        chat.attachment_url = lambda name: None if name == "gone.png" else f"data:image/jpeg;base64,{name}"
+        chat.attachment_url = lambda name, subfolder=None: None if name == "gone.png" else f"data:image/jpeg;base64,{name}"
         try:
             messages = [{"role": "user", "text": f"m{n}", "images": [{"name": f"a{n}.png", "subfolder": "director_chat"}]}
                         for n in range(1, 5)]
@@ -779,7 +779,7 @@ class PromptChatTests(unittest.TestCase):
         self.assertNotIn("frames", state["messages"][1])
         # the LLM is told what the frames are, and that they are context, not an order to continue
         original = chat.attachment_url
-        chat.attachment_url = lambda name: f"data:image/jpeg;base64,{name}"
+        chat.attachment_url = lambda name, subfolder=None: f"data:image/jpeg;base64,{name}"
         try:
             llm = FakeLLM([json.dumps({"reply": "ok", "prompts": []})])
             chat.answer(llm, "S", state["messages"][:1], [], 500)

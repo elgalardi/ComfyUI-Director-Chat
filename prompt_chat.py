@@ -868,16 +868,133 @@ ATTACH_RECENT = 3  # the LLM sees the images of the last 3 messages that have an
 _attach_cache = {}
 
 
+KEPT_FOLDER = "director_chat_kept"  # images of chats with "Keep this chat's images" on: never cleared at startup
+KEPT_SIDE = 1024  # kept images are stored as JPEG, longest side 1024 (what the LLM gets anyway)
+_CHAT_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+
+def safe_chat_id(value):
+    """A chat id usable as a folder name, or None."""
+    value = str(value or "").strip()
+    return value if _CHAT_ID.match(value) else None
+
+
+def attachment_subfolder(subfolder):
+    """director_chat, or director_chat_kept/<chat id>; anything else falls back to director_chat."""
+    subfolder = str(subfolder or "").replace("\\", "/").strip("/")
+    if subfolder.startswith(KEPT_FOLDER + "/") and safe_chat_id(subfolder[len(KEPT_FOLDER) + 1:]):
+        return subfolder
+    return ATTACH_FOLDER
+
+
+def attachment_path(name, subfolder=ATTACH_FOLDER):
+    """Where an attached image lives (it may be gone), or None outside ComfyUI."""
+    try:
+        import folder_paths
+        root = folder_paths.get_input_directory()
+    except Exception:  # noqa: BLE001 - outside ComfyUI
+        return None
+    return os.path.join(root, *attachment_subfolder(subfolder).split("/"), os.path.basename(str(name or "")))
+
+
 def clean_attachments(items):
-    """Images the user attached in the chat: files in ComfyUI/input/h3_chat, by name only."""
+    """Images the user attached in the chat: files in ComfyUI/input/director_chat (or director_chat_kept/<chat id>
+    for a chat that keeps its images), by name only."""
     out = []
     for item in items or []:
         if isinstance(item, dict):
             name = os.path.basename(str(item.get("name") or ""))
             if name and not name.startswith(".") and os.path.splitext(name)[1].lower() in (
                     ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"):
-                out.append({"name": name, "subfolder": ATTACH_FOLDER})
+                out.append({"name": name, "subfolder": attachment_subfolder(item.get("subfolder"))})
     return out[-ATTACH_MAX:]  # the frames come last: they are kept
+
+
+def keep_images(chat_id, names, root):
+    """Copies a chat's images out of input/director_chat (cleared at every start) into
+    input/director_chat_kept/<chat id>, as JPEG with the longest side KEPT_SIDE. Returns {old name: new item};
+    a file that is already gone is left out."""
+    chat_id = safe_chat_id(chat_id)
+    if not chat_id:
+        raise ValueError("bad chat id")
+    from PIL import Image
+    target = os.path.join(root, KEPT_FOLDER, chat_id)
+    os.makedirs(target, exist_ok=True)
+    kept = {}
+    for name in dict.fromkeys(os.path.basename(str(n or "")) for n in names or []):
+        source = os.path.join(root, ATTACH_FOLDER, name)
+        if not name or name.startswith(".") or not os.path.isfile(source):
+            continue
+        new = os.path.splitext(name)[0] + ".jpg"
+        path = os.path.join(target, new)
+        if not os.path.isfile(path):
+            try:
+                with Image.open(source) as picture:
+                    picture = picture.convert("RGB")
+                    picture.thumbnail((KEPT_SIDE, KEPT_SIDE))
+                    picture.save(path, format="JPEG", quality=90)
+            except Exception:  # noqa: BLE001 - not a readable image
+                continue
+        kept[name] = {"name": new, "subfolder": f"{KEPT_FOLDER}/{chat_id}"}
+    return kept
+
+
+def drop_kept(chat_ids, root):
+    """Deletes the kept images of chats that were deleted. Returns how many folders went."""
+    import shutil
+    removed = 0
+    for chat_id in chat_ids or []:
+        chat_id = safe_chat_id(chat_id)
+        folder = os.path.join(root, KEPT_FOLDER, chat_id) if chat_id else None
+        if folder and os.path.isdir(folder):
+            shutil.rmtree(folder, ignore_errors=True)
+            removed += 1
+    return removed
+
+
+def kept_data(items, root):
+    """The kept images of a chat as {"<subfolder>/<name>": data URL}, for an export that carries them."""
+    import base64
+    out = {}
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        subfolder = attachment_subfolder(item.get("subfolder"))
+        name = os.path.basename(str(item.get("name") or ""))
+        if subfolder == ATTACH_FOLDER or not name:
+            continue
+        try:
+            with open(os.path.join(root, *subfolder.split("/"), name), "rb") as handle:
+                out[f"{subfolder}/{name}"] = "data:image/jpeg;base64," + base64.b64encode(handle.read()).decode("ascii")
+        except OSError:
+            pass
+    return out
+
+
+def restore_kept(chat_id, images, root):
+    """Writes the images of an imported chat into input/director_chat_kept/<chat id>. Returns {key: new item}."""
+    import base64
+    chat_id = safe_chat_id(chat_id)
+    if not chat_id:
+        raise ValueError("bad chat id")
+    target = os.path.join(root, KEPT_FOLDER, chat_id)
+    os.makedirs(target, exist_ok=True)
+    out = {}
+    for key, url in (images or {}).items():
+        name = os.path.basename(str(key or ""))
+        text = str(url or "")
+        if not name or name.startswith(".") or not text.startswith("data:image/") or "," not in text:
+            continue
+        if os.path.splitext(name)[1].lower() not in (".jpg", ".jpeg", ".png", ".webp"):
+            continue
+        try:
+            data = base64.b64decode(text.split(",", 1)[1], validate=True)
+        except (ValueError, TypeError):
+            continue
+        with open(os.path.join(target, name), "wb") as handle:
+            handle.write(data)
+        out[key] = {"name": name, "subfolder": f"{KEPT_FOLDER}/{chat_id}"}
+    return out
 
 
 def clear_attachments(folder=None):
@@ -905,12 +1022,10 @@ def clear_attachments(folder=None):
     return removed
 
 
-def attachment_url(name):
+def attachment_url(name, subfolder=ATTACH_FOLDER):
     """The attached image as a data URL (longest side 1024), or None when the file is gone."""
-    try:
-        import folder_paths
-        path = os.path.join(folder_paths.get_input_directory(), ATTACH_FOLDER, os.path.basename(name))
-    except Exception:  # noqa: BLE001 - outside ComfyUI
+    path = attachment_path(name, subfolder)
+    if path is None:
         return None
     try:
         stamp = os.path.getmtime(path)
@@ -1609,7 +1724,7 @@ def video_to_sample(ref, root=None):
 
 
 TRASH_FOLDER = "_papelera"  # pictures and folders deleted from the chat's browser; emptied when ComfyUI starts
-_HIDDEN_INPUT = {ATTACH_FOLDER, TRASH_FOLDER}
+_HIDDEN_INPUT = {ATTACH_FOLDER, KEPT_FOLDER, TRASH_FOLDER}
 
 
 def _hidden_dir(rel, name):
@@ -2021,7 +2136,7 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
                 visible = index in shown and (at < first_frame or index == latest_frames)
                 if saver and at >= first_frame and index != last_user and at != len(images) - 1:
                     visible = False  # saver: a clip's frames go once, then only its last frame
-                url = attachment_url(image["name"]) if visible else None
+                url = attachment_url(image["name"], image.get("subfolder")) if visible else None
                 if url:
                     parts += [{"type": "text", "text": label + ":"}, {"type": "image_url", "image_url": {"url": url}}]
                 else:
@@ -2900,6 +3015,26 @@ def _register_routes():
         except (ValueError, OSError) as error:
             return web.json_response({"ok": False, "error": str(error)})
         return web.json_response({"ok": True, "names": list_system_presets()})
+
+    @routes.post("/directorchat/kept")
+    async def _kept(request):
+        """Keep this chat's images: keep (copy out of the startup-cleared folder), drop (chats deleted), data (for
+        an export), restore (from an import)."""
+        try:
+            data = await request.json()
+            root = _input_root()
+            action = data.get("action")
+            if action == "keep":
+                return web.json_response({"ok": True, "kept": keep_images(data.get("chat_id"), data.get("names"), root)})
+            if action == "drop":
+                return web.json_response({"ok": True, "removed": drop_kept(data.get("chat_ids"), root)})
+            if action == "data":
+                return web.json_response({"ok": True, "images": kept_data(data.get("items"), root)})
+            if action == "restore":
+                return web.json_response({"ok": True, "kept": restore_kept(data.get("chat_id"), data.get("images"), root)})
+            return web.json_response({"ok": False, "error": "unknown action"})
+        except Exception as error:  # noqa: BLE001
+            return web.json_response({"ok": False, "error": str(error)})
 
     @routes.post("/directorchat/ollama_models")
     async def _ollama_models(request):

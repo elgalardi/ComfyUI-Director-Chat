@@ -347,9 +347,11 @@ function readState(node) {
                 archive: Array.isArray(data.archive) ? data.archive : [], seen: Array.isArray(data.seen) ? data.seen : [],
                 cont: !!data.cont, used: data.used && typeof data.used === "object" ? data.used : null,
                 sequence: Array.isArray(data.sequence) ? data.sequence : [],
-                name: typeof data.name === "string" ? data.name : ""};
+                name: typeof data.name === "string" ? data.name : "",
+                id: typeof data.id === "string" ? data.id : "", keep: !!data.keep};
     } catch {
-        return {messages: [], chosen: "", go: false, archive: [], seen: [], cont: false, used: null, sequence: [], name: ""};
+        return {messages: [], chosen: "", go: false, archive: [], seen: [], cont: false, used: null, sequence: [], name: "",
+                id: "", keep: false};
     }
 }
 
@@ -358,7 +360,8 @@ function writeState(node, state) {
     if (!w) return;
     w.value = JSON.stringify({messages: state.messages || [], chosen: state.chosen || "", go: !!state.go,
                               archive: state.archive || [], seen: state.seen || [], cont: !!state.cont,
-                              used: state.used || null, sequence: state.sequence || [], name: state.name || ""});
+                              used: state.used || null, sequence: state.sequence || [], name: state.name || "",
+                              id: state.id || "", keep: !!state.keep});
     w.callback?.(w.value);
     node.graph?.setDirtyCanvas?.(true, false);
 }
@@ -459,9 +462,84 @@ function usageLine(usage) {
     return line;
 }
 
+// ---- Keep this chat's images (Settings, per chat, off by default) ----
+// Attachments and clip frames live in input/director_chat, emptied each time ComfyUI starts. A chat with Keep on
+// copies them to input/director_chat_kept/<chat id> (JPEG, 1024 px): they stay until the chat is deleted, and the
+// export carries them. Only their names are in the chat (and so in the workflow), never the images themselves.
+const KEPT_FOLDER = "director_chat_kept";
+
+function newChatId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+async function keptCall(body) {
+    const r = await api.fetchApi("/directorchat/kept", {method: "POST", headers: {"Content-Type": "application/json"},
+                                                       body: JSON.stringify(body)});
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error || "kept images");
+    return data;
+}
+
+function dropKept(chats) {
+    const ids = chats.filter(c => c?.keep && c.id).map(c => c.id);
+    if (ids.length) keptCall({action: "drop", chat_ids: ids}).catch(error => console.warn("[Director Chat]", error));
+}
+
+function unkept(messages) {
+    const names = [];
+    for (const m of messages) for (const image of m.images || []) {
+        if ((image.subfolder || "director_chat") === "director_chat") names.push(image.name);
+    }
+    return names;
+}
+
+async function keepPass(node) {
+    const ui = node.h3chat;
+    let state = readState(node);
+    if (!state.keep || ui.keeping) return;
+    ui.keepTried = ui.keepTried || new Set();
+    const names = unkept(state.messages).filter(name => !ui.keepTried.has(name));
+    if (!names.length) return;
+    if (!state.id) { state.id = newChatId(); writeState(node, state); }
+    ui.keeping = true;
+    try {
+        const {kept} = await keptCall({action: "keep", chat_id: state.id, names});
+        names.forEach(name => ui.keepTried.add(name));  // a file already gone is not asked for again
+        state = readState(node);  // the chat may have moved on meanwhile
+        let changed = false;
+        for (const m of state.messages) {
+            m.images = (m.images || []).map(image => {
+                const next = (image.subfolder || "director_chat") === "director_chat" && kept[image.name];
+                if (next) changed = true;
+                return next ? {...image, ...next} : image;
+            });
+        }
+        if (changed) {
+            writeState(node, state);
+            render(node);
+            if (ui.status === "waiting") await post(node, "replace", JSON.stringify({messages: state.messages, chosen: state.chosen || ""}));
+        }
+    } catch (error) {
+        setStatus(node, ui.status, say(`imágenes: ${error.message || error}`, `images: ${error.message || error}`));
+    } finally {
+        ui.keeping = false;
+    }
+}
+
+function setKeep(node, on) {
+    const state = readState(node);
+    state.keep = !!on;
+    if (on && !state.id) state.id = newChatId();
+    writeState(node, state);
+    node.h3chat.keepTried = new Set();
+    if (on) keepPass(node);
+}
+
 function render(node) {
     const ui = node.h3chat;
     const state = readState(node);
+    if (ui.keepEl) ui.keepEl.checked = state.keep;
+    if (state.keep) setTimeout(() => keepPass(node), 0);
     const current = state.messages.length || state.name ? `▸ ${chatName(state)}` : say("▸ Chat nuevo", "▸ New chat");
     ui.saved.replaceChildren(el("option", "", state.archive.length
         ? `${current} · ${say("anteriores", "previous")} (${state.archive.length})` : current));
@@ -857,11 +935,16 @@ async function swapChat(node, next, archive) {
     const state = readState(node);
     if (state.messages.length && node.h3chat.keepChats) {
         archive.unshift({title: chatName(state), name: state.name || "", messages: state.messages,
-                         chosen: state.chosen, sequence: state.sequence});
+                         chosen: state.chosen, sequence: state.sequence, id: state.id || "", keep: !!state.keep});
+    } else if (state.messages.length) {
+        dropKept([state]);  // Simple: New chat erases the chat, and its kept images with it
     }
+    dropKept(archive.slice(MAX_SAVED));  // chats that fall off the end of Previous chats
     const waiting = node.h3chat.status === "waiting";
+    node.h3chat.keepTried = new Set();
     writeState(node, {messages: next.messages, chosen: next.chosen || "", go: false, archive: archive.slice(0, MAX_SAVED),
-                      seen: state.seen, cont: false, used: null, sequence: next.sequence || [], name: next.name || ""});
+                      seen: state.seen, cont: false, used: null, sequence: next.sequence || [], name: next.name || "",
+                      id: next.id || "", keep: !!next.keep});
     render(node);
     if (waiting) await post(node, "replace", JSON.stringify({messages: next.messages, chosen: next.chosen || ""}));
 }
@@ -905,7 +988,7 @@ function openSaved(node, index) {
     const archive = readState(node).archive;
     const [saved] = archive.splice(index, 1);
     if (saved) swapChat(node, {messages: saved.messages || [], chosen: saved.chosen || "", sequence: saved.sequence || [],
-                               name: saved.name || ""}, archive);
+                               name: saved.name || "", id: saved.id || "", keep: !!saved.keep}, archive);
 }
 
 // ---- Export / import: the whole chat as a .json file, to load it again in any workflow ----
@@ -913,9 +996,18 @@ const EXPORT_FORMAT = "h3_prompt_chat";
 const EXPORT_SETTINGS = ["system_preset", "system_prompt", "references", "reasoning", "max_tokens", "director_craft",
                          "send_video", "audio_refs", "video_refs", "saver"];
 
-function exportChat(node) {
+async function exportChat(node) {
     const state = readState(node);
     if (!state.messages.length) return;
+    let images = null;
+    const kept = state.messages.flatMap(m => m.images || []).filter(i => String(i.subfolder || "").startsWith(KEPT_FOLDER + "/"));
+    if (kept.length) {
+        try {
+            images = (await keptCall({action: "data", items: kept})).images;
+        } catch (error) {
+            setStatus(node, node.h3chat.status, say(`exportar imágenes: ${error.message || error}`, `export images: ${error.message || error}`));
+        }
+    }
     const settings = {};
     for (const name of EXPORT_SETTINGS) {
         const w = widget(node, name);
@@ -925,7 +1017,9 @@ function exportChat(node) {
         settings.system_preset_text = presetTexts[settings.system_preset];  // a saved (★) prompt travels with the chat
     }
     const data = {format: EXPORT_FORMAT, version: 1, saved: new Date().toISOString(), title: chatName(state),
-                  name: state.name || "", messages: state.messages, chosen: state.chosen, sequence: state.sequence, settings};
+                  name: state.name || "", messages: state.messages, chosen: state.chosen, sequence: state.sequence, settings,
+                  id: state.id || "", keep: !!state.keep};
+    if (images && Object.keys(images).length) data.images = images;  // Keep on: the chat travels whole
     const stamp = data.saved.slice(0, 16).replace(/[T:]/g, "-");
     const slug = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w\- ]+/g, "").trim()
         .replace(/\s+/g, "_").slice(0, 60);
@@ -972,8 +1066,20 @@ async function importChat(node, file) {
         w.value = settings[name];
         w.callback?.(w.value);
     }
+    let id = typeof data.id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(data.id) ? data.id : "";
+    if (data.images && typeof data.images === "object" && Object.keys(data.images).length) {
+        try {
+            id = id || newChatId();
+            const {kept} = await keptCall({action: "restore", chat_id: id, images: data.images});
+            for (const m of data.messages) {
+                m.images = (m.images || []).map(image => kept[`${image.subfolder}/${image.name}`] || image);
+            }
+        } catch (error) {
+            setStatus(node, ui.status, say(`importar imágenes: ${error.message || error}`, `import images: ${error.message || error}`));
+        }
+    }
     // the current chat goes to Previous chats (the full chat) and the imported one takes its place
-    await swapChat(node, {messages: data.messages, chosen: data.chosen || "",
+    await swapChat(node, {messages: data.messages, chosen: data.chosen || "", id, keep: !!data.keep && !!id,
                           sequence: Array.isArray(data.sequence) ? data.sequence : [],
                           name: typeof data.name === "string" ? data.name.slice(0, CHAT_NAME_MAX) : ""},
                    ui.keepChats ? readState(node).archive : []);
@@ -2676,6 +2782,16 @@ function buildFull(node, root, parts) {
     const saverEl = option("saver", say("Modo ahorro", "Saver mode"),
         say("Chats largos más baratos: los prompts antiguos le llegan al LLM en una línea (los de las 2 últimas respuestas completos), los fotogramas de un clip van una vez y luego solo su último frame, y cada video de referencia manda 3 fotogramas en vez de 6. Tú sigues viendo todo igual. Para cortar a mano usa 🧹.",
             "Cheaper long chats: earlier prompts reach the LLM as one line (the last 2 replies in full), a clip's frames go once and then only its last frame, and each reference video sends 3 frames instead of 6. You still see everything. To cut by hand use 🧹."), false);
+    const keepRow = el("label", "h3chat-option");
+    const keepEl = el("input");
+    keepEl.type = "checkbox";
+    keepEl.onchange = () => setKeep(node, keepEl.checked);
+    const keepText = el("div");
+    keepText.append(el("b", "", say("Conservar las imágenes de este chat", "Keep this chat's images")),
+        el("span", "", say("Las imágenes adjuntas y los fotogramas de los clips se borran al reiniciar ComfyUI. Activado: este chat las guarda (JPEG, 1024 px) en input/director_chat_kept hasta que lo borres, y su exportación las lleva dentro. Solo desde ahora: las ya borradas no vuelven.",
+            "Attached images and clip frames are deleted when ComfyUI restarts. On: this chat keeps them (JPEG, 1024 px) in input/director_chat_kept until you delete it, and its export carries them. From now on only: images already deleted do not come back.")));
+    keepRow.append(keepEl, keepText);
+    settingsPane.appendChild(keepRow);
     const waitEl = option("wait_for_chat", say("Esperar al chat", "Wait for the chat"),
         say("El workflow se detiene en el chat hasta que eliges un prompt. Apagado: usa el último prompt elegido sin esperar (para encolar varias ejecuciones).",
             "The workflow stops at the chat until you pick a prompt. Off: the last chosen prompt goes on without waiting (to queue several runs)."), true);
@@ -2725,7 +2841,7 @@ function buildFull(node, root, parts) {
     ui.showTab = show;
     systemEl.addEventListener("wheel", e => e.stopPropagation(), {passive: true});
     root.append(tabs, chatPane, scriptPane, systemPane, settingsPane);
-    Object.assign(ui, {presetRow, presetDelete, sysTokensEl, reasoningEl, saverEl, refBar, refsEl, videosEl, audiosEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl});
+    Object.assign(ui, {keepEl, presetRow, presetDelete, sysTokensEl, reasoningEl, saverEl, refBar, refsEl, videosEl, audiosEl, labelRow, systemEl, presetEl, waitEl, tokensEl, craftEl, videoEl});
 }
 
 function build(node, keepChats, bin = true) {
@@ -2775,6 +2891,7 @@ function build(node, keepChats, bin = true) {
             const drop = new Set(boxes.filter(b => b.checked).map(b => Number(b.value)));
             const state = readState(node);
             if (state.archive.length !== archive.length) { openPurge(); return; }  // the list changed meanwhile
+            dropKept(state.archive.filter((_, index) => drop.has(index)));
             state.archive = state.archive.filter((_, index) => !drop.has(index));
             writeState(node, state);
             closePurge();
@@ -2789,7 +2906,8 @@ function build(node, keepChats, bin = true) {
     purge.onclick = () => (purgePanel.style.display === "none" ? openPurge() : closePurge());
     const exportButton = el("button", "quiet", "⤓");
     exportButton.title = "Export this chat to a .json file: the conversation, the prompts used in order, the system "
-        + "prompt and the reference pictures (by file name). Import loads it again, in any workflow.";
+        + "prompt and the reference pictures (by file name; with Keep this chat's images on, its images go inside). "
+        + "Import loads it again, in any workflow.";
     exportButton.onclick = () => exportChat(node);
     const importButton = el("button", "quiet", "⤒");
     importButton.title = "Import a chat exported with ⤓. It takes the place of this chat"

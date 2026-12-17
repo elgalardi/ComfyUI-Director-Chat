@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 (unreleased)
+
+- **Keep this chat's images** (Settings, per chat, off by default): attachments
+  and clip frames go to `input/director_chat_kept/<chat>` (JPEG, 1024 px) instead of
+  being deleted when ComfyUI starts. Deleting the chat deletes them; the export
+  carries them and the import restores them. The workflow keeps only their names.
+
 ## 1.1.0 (2026-12-16)
 
 - Director Chat — Ollama: **🔄 Ollama models** lists the models installed on

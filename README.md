@@ -242,6 +242,13 @@ pictures, and the LLM sees the images of the last 3 messages that have any.
 Attachments and clip frames live in `input/director_chat` and are deleted each time
 ComfyUI starts.
 
+**Keep this chat's images** (Settings, per chat, off by default) keeps a
+conversation whole: its attachments and clip frames are copied to
+`input/director_chat_kept/<chat>` (JPEG, 1024 px), where they stay until you delete
+the chat, and its export (⤓) carries them inside, so it opens complete on
+another computer. Only their names go into the workflow. It works from the
+moment you switch it on: images already deleted do not come back.
+
 ### Chats
 
 The conversation is saved with the workflow. New chat keeps the current one
