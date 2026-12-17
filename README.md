@@ -33,7 +33,10 @@ All in the **Director Chat** category.
 - **LLM providers**: give the chat its `LLMMODEL`.
   - `Director Chat — OpenRouter`: API key in the node or `OPENROUTER_API_KEY`.
   - `Director Chat — LLM (API)`: any OpenAI-compatible chat-completions API.
-  - `Director Chat — Ollama (Local)`: a local Ollama vision model.
+  - `Director Chat — Ollama (Local)`: a local Ollama vision model. Press
+    **🔄 Ollama models** to pick one of the models installed on the server
+    (👁 marks the ones that read images); the `model` field stays text, so
+    you can also type a tag by hand.
   - `Director Chat — Qwen3-VL (Local ComfyUI)`: a local Qwen LLM.
   - `Director Chat — LLM from CLIP (Local)`: a CLIP from any Load CLIP node
     used as an LLM; it writes plain text and prompts are marked

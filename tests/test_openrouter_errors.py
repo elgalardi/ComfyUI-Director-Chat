@@ -18,13 +18,19 @@ helper = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
 scope = {"json": json, "re": re}
 exec(compile(ast.Module(body=[helper], type_ignores=[]), str(source), "exec"), scope)
 format_error = scope["_openrouter_error_details"]
+# what the API connection calls around each request (retry without a refused optional parameter)
+retry_helpers = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+                 and n.name in ("_send_dropping_unsupported", "_unsupported_params")]
+_retry_namespace = {"json": json, "re": re}
+exec(compile(ast.Module(body=retry_helpers, type_ignores=[]), str(source), "exec"), _retry_namespace)
+retry_scope = {n.name: _retry_namespace[n.name] for n in retry_helpers}
 
 
 class APIReasoningTests(unittest.TestCase):
     def test_venice_preserves_schema_envelope_and_adds_explicit_contract_without_mutating_payload(self):
         connection_node = next(n for n in tree.body if isinstance(n, ast.ClassDef)
                                and n.name == "H3LLMModelAPIConnection")
-        connection_scope = dict(json=json, urllib=urllib,
+        connection_scope = dict(json=json, urllib=urllib, **retry_scope,
             _chat_completions_url=lambda base: base.rstrip('/') + '/chat/completions')
         exec(compile(ast.Module(body=[connection_node], type_ignores=[]), str(source), "exec"), connection_scope)
         schema = dict(type='object', properties={'scene_prompts': {
@@ -69,7 +75,7 @@ class APIReasoningTests(unittest.TestCase):
     def test_venice_translates_reasoning_without_changing_other_providers(self):
         connection_node = next(n for n in tree.body if isinstance(n, ast.ClassDef)
                                and n.name == "H3LLMModelAPIConnection")
-        connection_scope = dict(json=json, urllib=urllib,
+        connection_scope = dict(json=json, urllib=urllib, **retry_scope,
             _chat_completions_url=lambda base: base.rstrip('/') + '/chat/completions')
         exec(compile(ast.Module(body=[connection_node], type_ignores=[]), str(source), "exec"), connection_scope)
         for base, enabled, expected in (

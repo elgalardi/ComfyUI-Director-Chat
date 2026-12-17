@@ -2901,6 +2901,19 @@ def _register_routes():
             return web.json_response({"ok": False, "error": str(error)})
         return web.json_response({"ok": True, "names": list_system_presets()})
 
+    @routes.post("/directorchat/ollama_models")
+    async def _ollama_models(request):
+        """The models installed on the Ollama server of a Director Chat — Ollama node, for its 🔄 button."""
+        try:
+            from . import llm_providers as providers
+            data = await request.json()
+            import asyncio
+            models = await asyncio.get_running_loop().run_in_executor(
+                None, providers.ollama_models, str(data.get("server_url") or ""), str(data.get("api_key") or ""))
+            return web.json_response({"ok": True, "models": models})
+        except Exception as error:  # noqa: BLE001
+            return web.json_response({"ok": False, "error": str(error), "models": []})
+
     @routes.get("/directorchat/inputs")
     async def _inputs(request):
         try:

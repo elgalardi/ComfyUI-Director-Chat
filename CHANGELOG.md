@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 (2026-12-16)
+
+- Director Chat — Ollama: **🔄 Ollama models** lists the models installed on
+  the server (`/api/tags`) and writes the one you pick into `model`; 👁 marks
+  the models that read images. The field stays text, so saved workflows and
+  remote servers work as before. Thanks to Gruetzi579 for the idea (#1).
+- The Ollama node no longer starts with a model filled in: pick one from the
+  list or type its tag. Saved workflows keep theirs.
+
 ## 1.0.0 (2026-12-16)
 
 - First release on its own: the chat of ComfyUI-VisionPromptAssistant 4.0,

@@ -328,6 +328,57 @@ def _ollama_chat_url(server_url: str) -> str:
     return f"{url}/api/chat"
 
 
+def _ollama_api_url(server_url: str, endpoint: str) -> str:
+    """Another endpoint of the same server: /api/tags or /api/show next to the /api/chat the node uses."""
+    chat = _ollama_chat_url(server_url)
+    if not chat.lower().startswith(("http://", "https://")):
+        raise ValueError("server_url must start with http:// or https://.")
+    return chat[: -len("/chat")] + "/" + endpoint
+
+
+def _ollama_get_json(url: str, api_key: str, timeout: float, body: dict | None = None) -> dict:
+    headers = {"Content-Type": "application/json"}
+    if str(api_key or "").strip():
+        headers["Authorization"] = f"Bearer {str(api_key).strip()}"
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    request = urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def ollama_models(server_url: str, api_key: str = "", timeout: float = 8.0) -> list[dict]:
+    """The models installed on an Ollama server (GET /api/tags), each with whether it reads images.
+
+    vision is True or False from the model's capabilities (POST /api/show), or None when the server does not say
+    (older Ollama or an Ollama-compatible service). Raises RuntimeError with a short reason when the server
+    cannot be reached."""
+    try:
+        tags = _ollama_get_json(_ollama_api_url(server_url, "tags"), api_key, timeout)
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"Ollama returned HTTP {error.code}") from error
+    except (json.JSONDecodeError, urllib.error.URLError, TimeoutError, OSError) as error:
+        raise RuntimeError(f"Ollama is not reachable: {getattr(error, 'reason', error)}") from error
+    models = []
+    for item in tags.get("models") or []:
+        name = str((item or {}).get("model") or (item or {}).get("name") or "").strip()
+        if name and name not in [m["name"] for m in models]:
+            models.append({"name": name, "size": int((item or {}).get("size") or 0), "vision": None})
+    show_url = _ollama_api_url(server_url, "show")
+
+    def capabilities(model):
+        try:
+            caps = _ollama_get_json(show_url, api_key, timeout, {"model": model["name"]}).get("capabilities")
+        except Exception:  # noqa: BLE001 - the list is still useful without it
+            return
+        if isinstance(caps, list):
+            model["vision"] = "vision" in caps
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(capabilities, models[:60]))
+    return sorted(models, key=lambda m: m["name"].lower())
+
+
 def _ollama_messages(messages: list[dict]) -> list[dict]:
     """Translate OpenAI multimodal message parts to Ollama's native format."""
     converted = []
@@ -606,7 +657,13 @@ class H3OllamaModel(io.ComfyNode):
                 ),
                 io.String.Input(
                     "model",
-                    default="huihui_ai/gemma-4-abliterated:12b",
+                    default="",
+                    tooltip=(
+                        "The Ollama model tag, as `ollama list` shows it. Press "
+                        "🔄 Ollama models to pick one of the models installed on "
+                        "the server (👁 = reads images, which the chat needs for "
+                        "pictures and clip frames)."
+                    ),
                 ),
                 io.String.Input(
                     "api_key",
@@ -665,7 +722,8 @@ class H3OllamaModel(io.ComfyNode):
         timeout_seconds: int,
     ) -> io.NodeOutput:
         if not str(model or "").strip():
-            raise ValueError("model is required for H3 Ollama Model (Local).")
+            raise ValueError("Director Chat — Ollama: choose a model. Press 🔄 Ollama models on the node "
+                             "to pick an installed one, or type its tag as `ollama list` shows it.")
         connection = H3OllamaModelConnection(
             server_url, model, api_key, keep_alive, thinking,
             context_length, timeout_seconds
