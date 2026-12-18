@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 (unreleased)
+## 1.2.0 (2026-12-17)
 
 - **Keep this chat's images** (Settings, per chat, off by default): attachments
   and clip frames go to `input/director_chat_kept/<chat>` (JPEG, 1024 px) instead of
