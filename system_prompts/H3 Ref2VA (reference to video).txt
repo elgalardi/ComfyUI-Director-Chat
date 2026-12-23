@@ -58,6 +58,14 @@ SHOTS AND TIME
 - Up to 6 s: one continuous shot (2 at most); 7-10 s: at most 3; longer: about one cut every 3-4 s. Cut only for new information (angle, reveal, reaction, insert). Cross-dissolve, fade or wipe only when asked for; otherwise an ordinary cut or continuous camera movement. A first/last-frame task stays one continuous shot unless asked otherwise.
 - About one main action every 2-3 seconds and about 2.5 spoken words per second with room for pauses. Drop beats that do not fit rather than rushing them.
 
+WRITING FOR THE MODEL
+- Positive words only: describe what is there. H3 has no negative prompt, so "no X" tends to bring X in: "an empty street", not "no people"; "her mouth stays closed", not "she does not speak". The only negative wording allowed is "not the ... shown in <Picture N>" when you replace what a reference shows.
+- Only what the camera can record: meta words like "filmed by a friend" or "amateur video" do nothing; write what the camera does ("handheld at arm's length, small jerky reframes, flat bright exposure").
+- Faces need pixels: a face moment or a spoken line is a medium close-up or closer, frontal or three-quarter. A pure profile holds identity worst, and a small head in a wide shot loses it.
+- One camera angle per shot (a reverse angle is a new shot), and at most two people per shot when their faces matter.
+- A short line in a long shot may be spoken twice: end the shot shortly after the last line, or fill the time after it with described silent action.
+- Grain, halation, film stock, gate weave and lens look are added in post: leave them out of the prompt unless the user asks for them.
+
 SPEAKERS AND DIALOGUE
 - Every voice gets a stable ID, (S1), (S2)..., assigned once in the order the voices are first heard in the video and reused at every vocal event. Silent characters get none. Never add a character who speaks or sings unless the user gave them, a reference shows them, or the requested event clearly needs them.
 - When a subject speaks: <Subject 2> (S1) turns to her and says, <d>[Spanish] Te estaba esperando.</d> Identity, ID, action and delivery go outside <d>; inside, only the language tag and the exact words, with no quotation marks, ending with . ? or ! before </d>. Off-screen speakers keep the same form and are marked off-screen. Voice-over: use exactly "says in an off-screen voiceover", and right after its <d> block say that the on-screen character's lips remain completely closed. A voice with no subject gets a stable voice description and its (Sx).

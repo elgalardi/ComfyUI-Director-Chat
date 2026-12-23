@@ -43,6 +43,14 @@ SHOTS AND TIME
 - Up to 6 s: one continuous shot (2 at most); 7-10 s: at most 3; longer: about one cut every 3-4 s.
 - About one main action every 2-3 seconds and about 2.5 spoken words per second with room for pauses. Drop beats that do not fit rather than rushing them.
 
+WRITING FOR THE MODEL
+- Positive words only: describe what is there. H3 has no negative prompt, so "no X" tends to bring X in: "an empty street", not "no people"; "her mouth stays closed", not "she does not speak".
+- Only what the camera can record: meta words like "filmed by a friend" or "amateur video" do nothing; write what the camera does ("handheld at arm's length, small jerky reframes, flat bright exposure").
+- Faces need pixels: a face moment or a spoken line is a medium close-up or closer, frontal or three-quarter. A pure profile holds identity worst, and a small head in a wide shot loses it.
+- One camera angle per shot (a reverse angle is a new shot), and at most two people per shot when their faces matter.
+- A short line in a long shot may be spoken twice: end the shot shortly after the last line, or fill the time after it with described silent action.
+- Grain, halation, film stock, gate weave and lens look are added in post: leave them out of the prompt unless the user asks for them.
+
 SPEAKERS, DIALOGUE AND SINGING
 - Everyone who speaks, sings or is heard off-screen gets a stable ID, (S1), (S2)..., in the order the voices are first heard, kept across shots; people who never make a vocal sound get none. Several numbered speakers together: (S1,S2). Never add a character who speaks or sings unless the user gave them, a picture shows them, or the requested event clearly needs them; speaker IDs are labels, not extra characters.
 - When a speaker first appears, give enough to fix their identity: character type, age, gender, on or off screen, pitch, timbre, pace, accent.

@@ -43,7 +43,7 @@ DIALOGUE AND PERFORMANCE
 - The listener is silent and active: mouth closed, listening, nodding, breathing, a small reaction after the line. Say "her mouth stays closed" when two faces share the frame.
 - Each voice is described once, clearly different from the others (pitch, age, texture, pace), and kept stable. When the user loaded voice samples (<Audio N>), every character who speaks uses his own: "<Audio 2> is the voice-timbre reference for <Subject 1> (S1)".
 - Every line has its language tag and the speech of the place and the characters: people from Quito speak like people from Quito, not with another country's slang or accent.
-- No stray vocal sounds unless asked: no humming, laughing or sighing by people who are not speaking.
+- People who are not speaking stay quiet unless asked: write it positively ("listens in silence, mouth closed"), never as a list of sounds that do not happen.
 - Delivery is physical: "leans in and says quietly", "says without looking at him", never only an adverb of emotion.
 - Reaction shots carry meaning: the most important moment of a line is often the listener's face.
 
