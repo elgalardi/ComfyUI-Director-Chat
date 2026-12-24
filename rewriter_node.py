@@ -182,7 +182,11 @@ class RewriterConnection:
             for prompt in said["prompts"]:
                 new, _ = self.rewrite(prompt, payload)
                 rewritten.append(new)
-            data = {"reply": (said["reply"] + "\n\n(Prompt rewritten by the H3 Ref2VA Rewriter 9B.)").strip(),
+            originals = "\n\n".join(
+                (f"--- Director's original {i} ---\n" if len(said["prompts"]) > 1 else "--- Director's original ---\n")
+                + p.strip() for i, p in enumerate(said["prompts"], 1))
+            data = {"reply": (said["reply"] + "\n\n(Prompt rewritten by the H3 Ref2VA Rewriter 9B.)\n\n"
+                              + originals).strip(),
                     "prompts": rewritten, "prompt_clips": said["clips"][:len(rewritten)],
                     "script": said["script"], "breakdown": said["breakdown"]}
             if said["verdict"] is not None:
