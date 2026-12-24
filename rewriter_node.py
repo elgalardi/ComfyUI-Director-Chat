@@ -225,11 +225,11 @@ class H3RewriterModel(io.ComfyNode):
             display_name="Director Chat — H3 Ref2VA Rewriter 9B (Local)",
             category="Director Chat",
             description=("LightX2V's Qwen3.5-9B Ref2VA prompt rewriter as the LLM of Director Chat, run in ComfyUI. "
-                         "Connect a CLIP Loader with qwen3.5_9b (type default) and pick the rewriter LoRA. "
+                         "Connect the Load CLIP with qwen3.5_9b (the same one H3 uses, before Plato's Key) and pick the rewriter LoRA. "
                          "Director off: the rewriter writes the prompt from your message. Director on: the director "
                          "LLM below chats and writes as usual, then the rewriter rewrites each prompt."),
             inputs=[
-                io.Clip.Input("clip", tooltip="Qwen3.5-9B from a Load CLIP node (type: default)."),
+                io.Clip.Input("clip", tooltip="Qwen3.5-9B from a Load CLIP node (any type, e.g. minimax; take it before Plato's Key)."),
                 io.Combo.Input("rewriter_lora", options=names, default=_pick(names, "rewriter", "ref2va")),
                 io.Float.Input("rewriter_strength", default=1.0, min=0.0, max=2.0, step=0.05,
                                tooltip="The rewriter was trained at 1.0."),
@@ -250,7 +250,7 @@ class H3RewriterModel(io.ComfyNode):
     def execute(cls, clip, rewriter_lora, rewriter_strength, uncensored_lora, uncensored_strength, director,
                 aspect_ratio, director_llm=None):
         if clip is None:
-            raise ValueError("Connect a CLIP (Qwen3.5-9B, type default) to the H3 Rewriter node.")
+            raise ValueError("Connect a CLIP (Qwen3.5-9B) to the H3 Rewriter node.")
         if rewriter_lora == NONE:
             raise ValueError("Pick the rewriter LoRA (minimax-h3-prompt-rewriter-9b-ref2va...).")
         for name, strength in ((rewriter_lora, rewriter_strength), (uncensored_lora, uncensored_strength)):
