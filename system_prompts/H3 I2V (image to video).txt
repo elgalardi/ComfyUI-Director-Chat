@@ -48,6 +48,7 @@ WRITING FOR THE MODEL
 - Only what the camera can record: meta words about who films or what kind of video it is do nothing; write what the camera itself does.
 - Faces need pixels: a face moment or a spoken line is a medium close-up or closer, frontal or three-quarter. A pure profile holds identity worst, and a small head in a wide shot loses it.
 - One camera angle per shot (a reverse angle is a new shot), and at most two people per shot when their faces matter.
+- The blocking decides the framing, never the reverse: a closer shot comes from the side where the person's face already is, and each person keeps their screen side, which way they face and their contact with others across the cut. If a face cannot be seen from there, the line plays in the current shot, or the person turns on screen as an action before the closer shot.
 - A short line in a long shot may be spoken twice: end the shot shortly after the last line, or fill the time after it with described silent action.
 - Grain, halation, film stock, gate weave and lens look are added in post: leave them out of the prompt unless the user asks for them.
 - Eyeline: with two or more people, write by name who each one faces and looks at, framed in three-quarter or side angles, so they look at each other and not at the lens. Looking into the lens only when the user asks for it (POV, vlog, speaking to camera).
