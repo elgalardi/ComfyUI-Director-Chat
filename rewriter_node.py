@@ -41,6 +41,8 @@ REF_PREFIX = (
     "with plain-text headers on separate lines and no Markdown fences.\n\n"
 )
 VISION = "<|vision_start|><|image_pad|><|vision_end|>"
+REWRITTEN = "(Prompt rewritten by the H3 Ref2VA Rewriter 9B.)"
+_ORIGINAL = re.compile(r"--- Director's original(?: \d+)? ---\n")
 _PICTURE_LABEL = re.compile(r"^<Picture (\d+)>")
 _SECTIONS = ("subject_definitions", "summary", "retention_analysis", "detailed_description", "overall_soundscape",
              "non_diegetic_music")
@@ -109,8 +111,8 @@ def rewriter_messages(request, pictures, last_frame, seconds, aspect_ratio):
     request = re.sub(r"<(Picture|Video|Audio)\s+(\d+)>",
                      lambda m: {"Picture": "image", "Video": "video", "Audio": "audio"}[m[1]] + " " + m[2], request)
     if last_frame is not None:
-        request += ("\nThis clip continues the previous clip: image {n} is its last frame, and it is the exact first "
-                    "frame of the target video at 0.00 seconds.").format(n=len(pictures) + 1)
+        request += ("\nThis clip continues the previous clip without a cut, from the state described above. The "
+                    "previous clip is attached by the workflow itself: it is not one of the supplied references.")
     user = (f"Target video duration: {h3_seconds(seconds):.6f} seconds.\nTarget aspect ratio: {aspect_ratio}.\n"
             "Use the supplied references in their labelled roles, following their individual instructions. "
             "Do not infer unheard audio contents.\nOriginal prompt:\n" + request.strip() + "\n")
@@ -118,13 +120,38 @@ def rewriter_messages(request, pictures, last_frame, seconds, aspect_ratio):
     for number, image in enumerate(pictures, 1):
         user += f"image {number}:\n{VISION}\n"
         images.append(image)
-    if last_frame is not None:
-        user += (f"image {len(pictures) + 1}:\nThe exact first frame of the target video at 0.00 seconds "
-                 f"(the last frame of the previous clip).\n{VISION}\n")
-        images.append(last_frame)
     prompt = (f"<|im_start|>system\n{REF_PREFIX}{_guide()}<|im_end|>\n<|im_start|>user\n{user}<|im_end|>\n"
               "<|im_start|>assistant\n<think>\n\n</think>\n\n")
     return prompt, images
+
+
+def unknown_labels(text, pictures):
+    """Labels the prompt cites that H3 will not get (pictures past the connected ones, any video or audio)."""
+    bad = sorted({m[0] for m in re.finditer(r"<Picture (\d+)>", text) if int(m[1]) > pictures})
+    bad += sorted(set(re.findall(r"<(?:Video|Audio) \d+>", text)))
+    return [f"{label} (no such reference)" for label in bad]
+
+
+def clean_history(payload):
+    """The director sees its own earlier prompts, not the rewritten ones (otherwise it starts copying the H3 format
+    and the rewriter notes)."""
+    messages = []
+    for message in payload.get("messages") or []:
+        content = message.get("content")
+        if message.get("role") == "assistant" and isinstance(content, str) and REWRITTEN in content:
+            try:
+                data = json.loads(content)
+            except ValueError:
+                data = None
+            if isinstance(data, dict) and isinstance(data.get("reply"), str):
+                parts = data["reply"].split(REWRITTEN)
+                originals = [o.strip() for part in parts[1:] for o in _ORIGINAL.split(part)[1:] if o.strip()]
+                data["reply"] = parts[0].strip()
+                if originals and data.get("prompts"):
+                    data["prompts"] = originals[:len(data["prompts"])]
+                message = dict(message, content=json.dumps(data, ensure_ascii=False))
+        messages.append(message)
+    return dict(payload, messages=messages)
 
 
 def clean_output(text):
@@ -159,18 +186,18 @@ class RewriterConnection:
                                   temperature=1.0, top_k=1, top_p=1.0, min_p=0.0, repetition_penalty=1.0,
                                   presence_penalty=0.0, seed=int(payload.get("seed", 0)))
         text = clean_output(clip.decode(generated))
-        missing = [name for name in _SECTIONS if not re.search(rf"(?im)^\s*{name}\s*:", text)]
+        missing = [f"missing {name}" for name in _SECTIONS if not re.search(rf"(?im)^\s*{name}\s*:", text)]
         if not text or len(missing) == len(_SECTIONS):
             said = re.sub(r"\s+", " ", text)[:300] or "(nothing)"
             raise RuntimeError(f"H3 Rewriter: the model did not write an H3 prompt. It wrote: \u00ab{said}\u00bb")
-        return text, missing
+        return text, missing + unknown_labels(text, len(pictures))
 
     def h3_chat_completion(self, payload):
         from . import llm_providers as sd
         if self.director:
             if self.director_llm is None:
                 raise RuntimeError("H3 Rewriter: director is on, but no director LLM is connected to the rewriter node.")
-            result = sd._external_llm_request(self.director_llm, payload)
+            result = sd._external_llm_request(self.director_llm, clean_history(payload))
             content = (((result or {}).get("choices") or [{}])[0].get("message") or {}).get("content") or ""
             text = content if isinstance(content, str) else "".join(
                 str(p.get("text", "")) if isinstance(p, dict) else str(p) for p in content)
@@ -179,14 +206,16 @@ class RewriterConnection:
             if not said["prompts"]:
                 return result  # a chat turn without prompts: the director's answer as it is
             rewritten = []
+            notes = []
             for prompt in said["prompts"]:
-                new, _ = self.rewrite(prompt, payload)
+                new, problems = self.rewrite(prompt, payload)
                 rewritten.append(new)
+                notes += problems
             originals = "\n\n".join(
                 (f"--- Director's original {i} ---\n" if len(said["prompts"]) > 1 else "--- Director's original ---\n")
                 + p.strip() for i, p in enumerate(said["prompts"], 1))
-            data = {"reply": (said["reply"] + "\n\n(Prompt rewritten by the H3 Ref2VA Rewriter 9B.)\n\n"
-                              + originals).strip(),
+            warn = ("\n\nCheck: " + "; ".join(dict.fromkeys(notes)) + ".") if notes else ""
+            data = {"reply": (said["reply"] + warn + "\n\n" + REWRITTEN + "\n\n" + originals).strip(),
                     "prompts": rewritten, "prompt_clips": said["clips"][:len(rewritten)],
                     "script": said["script"], "breakdown": said["breakdown"]}
             if said["verdict"] is not None:
@@ -203,7 +232,7 @@ class RewriterConnection:
         text, missing = self.rewrite(request, payload)
         reply = "Prompt written by the H3 Ref2VA Rewriter 9B (director off)."
         if missing:
-            reply += " Missing sections: " + ", ".join(missing) + "."
+            reply += " Check: " + "; ".join(missing) + "."
         content = json.dumps({"reply": reply, "prompts": [text]}, ensure_ascii=False)
         return {"choices": [{"message": {"content": content}, "finish_reason": "stop"}], "usage": {}}
 
