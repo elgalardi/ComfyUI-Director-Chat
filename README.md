@@ -41,6 +41,17 @@ All in the **Director Chat** category.
   - `Director Chat — LLM from CLIP (Local)`: a CLIP from any Load CLIP node
     used as an LLM; it writes plain text and prompts are marked
     `[PROMPT]…[/PROMPT]`.
+  - `Director Chat — H3 Ref2VA Rewriter 9B (Local)` (experimental): LightX2V's
+    Qwen3.5-9B Ref2VA prompt rewriter, run in ComfyUI on your `qwen3.5_9b`
+    text encoder with the rewriter as a LoRA
+    ([nynxz/Qwen3.5-9B](https://huggingface.co/nynxz/Qwen3.5-9B): the
+    `minimax-h3-prompt-rewriter-9b-ref2va` LoRA, optionally the HauhauCS
+    uncensored one) in `models/loras`. Connect the Load CLIP that H3 uses,
+    before Plato's Key. **director off**: the rewriter writes the prompt from
+    your message and reference pictures (it cannot chat). **director on**: the
+    LLM connected to `director_llm` chats as usual and the rewriter rewrites
+    each of its prompts; the reply shows the director's original. The first
+    run downloads MiniMax's official Ref2VA guide (its system prompt).
 - **Director Chat — Prompt Preview**: shows a prompt without saving it and
   passes it on.
 

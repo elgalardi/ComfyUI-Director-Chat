@@ -54,7 +54,26 @@ def h3_seconds(seconds):
     return min(362, wanted + (5 - wanted % 17) % 17) / 24.0
 
 
+GUIDE_URL = ("https://raw.githubusercontent.com/MiniMax-AI/MiniMax-H3/main/skills/h3-prompt-writing/references/"
+             "ref-en.txt")
+
+
 def _guide():
+    """MiniMax's official Ref2VA writing guide (the rewriter's system prompt), fetched once from MiniMax's repo."""
+    if not os.path.isfile(GUIDE_FILE):
+        import urllib.request
+        try:
+            with urllib.request.urlopen(GUIDE_URL, timeout=30) as response:
+                text = response.read().decode("utf-8")
+        except Exception as error:  # noqa: BLE001 - told to the user in the chat
+            raise RuntimeError(f"H3 Rewriter: could not download MiniMax's Ref2VA guide ({error}). Save {GUIDE_URL} "
+                               f"as {GUIDE_FILE} and try again.") from error
+        if "retention_analysis" not in text:
+            raise RuntimeError("H3 Rewriter: the downloaded Ref2VA guide does not look right; try again later.")
+        os.makedirs(os.path.dirname(GUIDE_FILE), exist_ok=True)
+        with open(GUIDE_FILE, "w", encoding="utf-8") as f:
+            f.write(text)
+        return text
     with open(GUIDE_FILE, encoding="utf-8") as f:
         return f.read()
 

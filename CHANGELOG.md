@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0 (2026-12-24)
+
+- **Video system prompts (Ref2VA, I2V, T2V)**: new rules for chained clips
+  (open on the first new movement, never on words about continuing; outfits
+  named every clip; light wording repeated, never stacked; quiet first and last
+  second), changes inside a clip restated in every later shot, a drift from the
+  references treated as a failure to restore (never adopted), eyelines between
+  people instead of the lens, who/where/what restated per shot, step-by-step
+  impacts, group timing, positive wording, faces large enough for identity and
+  speech, look left to post. Ref2VA: subjects numbered people first, task types
+  in one bracket, chained clips are not `[video continuation]`.
+- **Director Chat — H3 Ref2VA Rewriter 9B (Local)** (experimental): LightX2V's
+  Ref2VA prompt rewriter as an LLM, alone or rewriting another director's prompts.
+- Director's Craft: silent listeners written positively.
+
 ## 1.2.0 (2026-12-17)
 
 - **Keep this chat's images** (Settings, per chat, off by default): attachments
