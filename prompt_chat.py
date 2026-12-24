@@ -2183,6 +2183,9 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
     tokens = max(int(max_tokens), REASONING_TOKENS) if reasoning else int(max_tokens)  # thinking needs room
     if asked.get("mode") in ("prompt", "continue") or auto or "[AUTO " in str(asked.get("note") or ""):
         tokens = max(tokens, PROMPT_TOKENS)  # a full H3 prompt plus the reply must fit, or the JSON breaks
+    tell = getattr(llm, "h3_set_context", None)
+    if callable(tell):  # the H3 Rewriter needs the user's own words of this turn and the scene length
+        tell(request=str(asked.get("text") or ""), seconds=float(seconds or 0))
     payload = {"messages": chat, "max_tokens": tokens, "temperature": float(temperature),
                "seed": len(messages), "reasoning": {"enabled": bool(reasoning)}}
     if not plain:
