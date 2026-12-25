@@ -2713,8 +2713,9 @@ class DirectorChat(io.ComfyNode):
                                        "the others are ready-made prompts for MiniMax H3 (Ref2VA, I2V, T2V, Image) "
                                        "from this pack's system_prompts folder."),
                 io.Boolean.Input("director_craft", default=False,
-                                 tooltip="Director's Craft: a directing manual (staging, framing and camera, "
-                                         "continuity, dialogue, light, rhythm, repairs) added after the system prompt "
+                                 tooltip="Director's Craft: a storytelling and directing manual (grows a short "
+                                         "idea into a full story and a clip plan, scene craft, dialogue, repairs) added "
+                                         "after the system prompt "
                                          "for video. Left out with the H3 Image preset. Edit director_craft.txt to "
                                          "change it."),
             ] + ([io.Boolean.Input("send_video", default=False,

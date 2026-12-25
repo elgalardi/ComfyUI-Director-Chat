@@ -157,14 +157,15 @@ Under the text, the size of the system prompt in tokens, and what really goes
 with every message once Director's Craft is added (an
 estimate, ±10%; the exact count is in the grey line under each reply).
 
-**Director's Craft** (Settings tab, off by default) adds a directing manual after
-the system prompt for video: golden rules (one action and one camera move per
-shot, a visible end state for every action, behaviour instead of emotion
-words, what must not change repeated word for word, the speaker visible and
-the listener's mouth closed), staging, framing and camera, continuity across
-clips (180-degree line, screen direction, eyelines, persisting states),
-dialogue and performance, light and color, rhythm over several clips,
-intimate scenes and a diagnose-and-repair list that the Auto review leans on.
+**Director's Craft** (Settings tab, off by default) adds a storytelling and
+directing manual after the system prompt for video. It grows a short idea into
+a complete story (the situation's everyday sequence of scenes, a character who
+wants something and leaves changed, or a four-part shape with a small turn when
+there is no conflict, opening and closing images that answer each other), sizes
+it to clips and gives the plan before the prompts; then the craft inside each
+clip (a job for every shot, subtext in the body, rhythm), dialogue and
+performance, intimate scenes and a diagnose-and-repair list that the Auto review
+leans on. Format, continuity and framing rules stay in the system prompts.
 It is left out with the H3 Image preset. It lives in `director_craft.txt`;
 edit it to make it yours.
 
