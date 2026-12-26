@@ -5,6 +5,7 @@ from comfy_api.latest import ComfyExtension, io, ui
 from .llm_providers import H3LLMFromCLIP, H3LLMModelAPI, H3OllamaModel, H3OpenRouterModel, H3QwenLocalModel
 from .prompt_chat import DirectorChat, DirectorChatReferences, DirectorChatSimple
 from .rewriter_node import H3RewriterModel
+from .direction_controls import DirectorChatDirectionControls
 
 
 class DirectorChatPreview(io.ComfyNode):
@@ -35,6 +36,7 @@ class DirectorChatExtension(ComfyExtension):
             DirectorChatSimple,
             DirectorChatReferences,
             DirectorChatPreview,
+            DirectorChatDirectionControls,
             H3OpenRouterModel, H3LLMModelAPI, H3OllamaModel, H3QwenLocalModel, H3LLMFromCLIP, H3RewriterModel,
         ]
 

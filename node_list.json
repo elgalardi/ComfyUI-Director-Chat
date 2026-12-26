@@ -8,5 +8,6 @@
   "DirectorChatOllama": "Director Chat — Ollama (Local)",
   "DirectorChatQwenLocal": "Director Chat — Qwen3-VL (Local ComfyUI)",
   "DirectorChatLLMFromCLIP": "Director Chat — LLM from CLIP (Local)",
-  "DirectorChatH3Rewriter": "Director Chat — H3 Ref2VA Rewriter 9B (Local)"
+  "DirectorChatH3Rewriter": "Director Chat — H3 Ref2VA Rewriter 9B (Local)",
+  "DirectorChatDirectionControls": "Director Chat — Direction Controls"
 }

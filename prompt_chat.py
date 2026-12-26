@@ -148,6 +148,12 @@ def resolve_system(preset, text, craft=False):
         blocks.append(load_craft())
     return "\n\n".join(b for b in blocks if b).strip() if len(blocks) > 1 else system
 
+def with_direction(system, direction):
+    """The system prompt with the Direction Controls block after it (when connected)."""
+    direction = str(direction or "").strip()
+    return (str(system or "").rstrip() + "\n\n" + direction).strip() if direction else system
+
+
 _JSON_RULE = ("\n\nCHAT FORMAT: this is a conversation. Return JSON {\"reply\": \"...\", \"prompts\": [...]}. "
               "\"reply\" is what you say to the user, in the user's language. \"prompts\" holds the finished video "
               "prompts you write in this turn, each one complete and ready to use on its own, written as your "
@@ -2325,7 +2331,8 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
             extras = {}
             video = bool(settings.get("video")) and takes_video(llm) and not session.get("video_off")
             ask = lambda with_video: answer(  # noqa: E731
-                llm, settings.get("system"), session["messages"], content, max_tokens,
+                llm, with_direction(settings.get("system"), settings.get("direction")), session["messages"],
+                content, max_tokens,
                 seconds=settings.get("seconds"), reasoning=settings.get("reasoning", False),
                 auto_pictures=settings.get("auto_pictures", False), continuation=settings.get("continuation", False), overlap=settings.get("overlap", 0),
                 script=settings.get("script"), extras=extras, auto=auto, video=with_video,
@@ -2730,7 +2737,10 @@ class DirectorChat(io.ComfyNode):
                                    tooltip="Saver mode: earlier prompts go to the LLM as one line each (the last "
                                            "2 replies in full), a clip's frames go once and then only its last "
                                            "frame, and reference videos send 3 frames instead of 6. Cheaper "
-                                           "long chats; the chat you see does not change.")],
+                                           "long chats; the chat you see does not change.")]
+               + [io.String.Input("direction", force_input=True, optional=True,
+                                  tooltip="Connect Director Chat — Direction Controls: its choices are added after "
+                                          "the system prompt for every message (changes apply from the next run).")],
             outputs=[io.String.Output("edit_prompt")]
                     + ([io.Int.Output("continuous_scene_count")] if cls.BIN else []) + continue_out
                     + [REFS.Output("references", tooltip="The pictures, audio and videos of the chat (and its "
@@ -2755,7 +2765,7 @@ class DirectorChat(io.ComfyNode):
     def execute(cls, llm=None, reference_images=None, seconds_per_scene=None, system_prompt=DEFAULT_SYSTEM_PROMPT,
                 wait_for_chat=True, reasoning=False, max_tokens=2000, chat_state="", skill=SKILL_NONE, references="",
                 script="", system_preset=SYSTEM_USER, director_craft=False, send_video=False,
-                audio_refs="", video_refs="", saver=False, unique_id=None, **_ignored):
+                audio_refs="", video_refs="", saver=False, direction="", unique_id=None, **_ignored):
         state = _state(chat_state)
         refs = references_from(references) if cls.SKILLS else None
         audios = audios_from(audio_refs) if cls.SKILLS else None
@@ -2776,7 +2786,8 @@ class DirectorChat(io.ComfyNode):
         settings = {"system": resolve_system(system_preset, system_prompt, director_craft),
                     "reasoning": bool(reasoning), "video": bool(send_video), "saver": bool(saver),
                     "auto_pictures": cls.SKILLS, "continuation": cls.SKILLS and cls.BIN,
-                    "seconds": max(1.0, float(seconds_per_scene)) if seconds_per_scene else None}
+                    "seconds": max(1.0, float(seconds_per_scene)) if seconds_per_scene else None,
+                    "direction": str(direction or "").strip()}
         if cls.SKILLS and cls.BIN:
             settings["overlap"] = continue_overlap(getattr(getattr(cls, "hidden", None), "prompt", None))
         if cls.SKILLS:
