@@ -655,6 +655,10 @@ def clean_prompt_list(prompts):
                               + ":", p) for p in prompts]
     if any(len(p) >= 200 for p in fixed):
         fixed = [p for p in fixed if len(p.strip()) >= 40]
+    # a model sometimes puts its reply ("reply: ...", "Listo...") in the prompt list too: once one entry is a real
+    # H3 prompt (it has section names), entries without any are chat text, not prompts
+    if any(_SECTION_FIX.search(p) for p in fixed):
+        fixed = [p for p in fixed if _SECTION_FIX.search(p)]
     return fixed
 
 
