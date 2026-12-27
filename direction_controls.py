@@ -3,8 +3,6 @@ wardrobe, hair & makeup, place, body, era, shots) as one node. Each choice becom
 Chat adds after its system prompt; "none" sends nothing, so the director decides from the request."""
 from __future__ import annotations
 
-import random
-
 from comfy_api.latest import io
 
 from . import direction_choices as dc
@@ -20,8 +18,6 @@ GENRES = _usable(dc.GENRES) + [g for g in dc.NEW_GENRES if g not in dc.GENRES]
 MOTIONS = _usable(dc.MOTION_STYLES)
 LOOKS = _usable(dc.VISUAL_LOOKS)
 ERAS = [e for e in dc.ERA_CHOICES if e != "Auto"]
-POOLS = {"genre": GENRES, "situation": dc.SITUATIONS, "motion_style": MOTIONS, "visual_look": LOOKS,
-         "outfit_style": dc.OUTFIT_STYLES, "era": ERAS}
 ERA_WORDS = {"Present day": "the present day", "Medieval": "medieval times", "Renaissance": "the Renaissance",
              "Victorian": "the Victorian era", "Stone Age": "the Stone Age", "Feudal Japan": "feudal Japan"}
 DENSITY = {"Sparse": "Only a few short spoken lines in the whole piece.",
@@ -49,12 +45,9 @@ def _era(value):
     return f"the {value}" if value[:1].isdigit() else value
 
 
-def direction_text(seed=0, **choices):
-    """The block for the LLM ('' when every control is none). Random picks are drawn from the seed."""
+def direction_text(**choices):
+    """The block for the LLM ('' when every control is none)."""
     c = {k: str(v or "none").strip() for k, v in choices.items()}
-    for key, pool in POOLS.items():
-        if c.get(key, "").lower() == "random":
-            c[key] = random.Random(f"{int(seed or 0)}:{key}").choice(pool)
     lines = []
     if not _off(c.get("genre")):
         lines.append(f"Genre: {c['genre']}. The story, tone and ending are those of this genre.")
@@ -103,9 +96,8 @@ def direction_text(seed=0, **choices):
 class DirectorChatDirectionControls(io.ComfyNode):
     @classmethod
     def define_schema(cls):
-        def combo(id_, name, values, tip, rand=True):
-            return io.Combo.Input(id_, display_name=name, default="none", tooltip=tip,
-                                  options=["none", *(["Random"] if rand else []), *values])
+        def combo(id_, name, values, tip):
+            return io.Combo.Input(id_, display_name=name, default="none", tooltip=tip, options=["none", *values])
         keep = ["Keep Reference", "Create New"]
         return io.Schema(
             node_id="DirectorChatDirectionControls",
@@ -122,28 +114,22 @@ class DirectorChatDirectionControls(io.ComfyNode):
                 combo("visual_look", "Visual Look", LOOKS, "Camera, film and colour treatment. Fixed-camera looks "
                                                            "(CCTV, webcam...) also mean one continuous take."),
                 combo("shots", "Shots", ["Continuous Take", "Cuts"], "One unbroken shot per clip, or cuts with "
-                                                                     "continuity.", rand=False),
-                combo("dialogue", "Dialogue", dc.DIALOGUE_OPTIONS, "No dialogue, or the language of every line.",
-                      rand=False),
+                                                                     "continuity."),
+                combo("dialogue", "Dialogue", dc.DIALOGUE_OPTIONS, "No dialogue, or the language of every line."),
                 combo("dialogue_density", "Dialogue Density", ["Sparse", "Balanced", "Dense"],
-                      "How much they talk. Ignored with No dialogue.", rand=False),
+                      "How much they talk. Ignored with No dialogue."),
                 combo("outfit_style", "Outfit Style", dc.OUTFIT_STYLES, "Clothing style. With Wardrobe Keep "
                       "Reference the reference clothes are restyled to it."),
-                combo("wardrobe", "Wardrobe", keep, "The outfit of each reference picture, or new clothes.",
-                      rand=False),
-                combo("hair_makeup", "Hair & Makeup", keep, "As in the reference pictures, or a new look.",
-                      rand=False),
-                combo("environment", "Environment", keep, "The place of the reference picture, or a new one.",
-                      rand=False),
+                combo("wardrobe", "Wardrobe", keep, "The outfit of each reference picture, or new clothes."),
+                combo("hair_makeup", "Hair & Makeup", keep, "As in the reference pictures, or a new look."),
+                combo("environment", "Environment", keep, "The place of the reference picture, or a new one."),
                 combo("body_proportions", "Body Proportions", ["Keep Reference", "Creative Adaptation"],
-                      "The body of each reference picture, or changes that keep face and age.", rand=False),
+                      "The body of each reference picture, or changes that keep face and age."),
                 combo("era", "Era", ERAS, "The period of the story's world (clothes, places, objects)."),
-                io.Int.Input("seed", default=0, min=0, max=0xffffffffffffffff, control_after_generate=True,
-                             tooltip="Draws the Random choices."),
             ],
             outputs=[io.String.Output("direction")],
         )
 
     @classmethod
-    def execute(cls, seed=0, **choices) -> io.NodeOutput:
-        return io.NodeOutput(direction_text(seed=seed, **choices))
+    def execute(cls, **choices) -> io.NodeOutput:
+        return io.NodeOutput(direction_text(**choices))
