@@ -32,6 +32,8 @@ NEW = {"wardrobe": "Clothes: new outfits, not the ones in the reference pictures
        "hair_makeup": "Hair and makeup: a new look, not the one in the reference pictures; describe it.",
        "environment": "The place: a new setting, not the one in the reference pictures; describe it.",
        "body_proportions": "Body build: may differ from the reference pictures; faces and ages stay the same."}
+CUTS = {"Light cuts (1-2 shots)": "1 to 2", "Medium cuts (2-4 shots)": "2 to 4",
+        "Heavy cuts (4-6 shots)": "4 to 6"}
 GARMENTS = "describe each garment by what it is, its cut, fabric and colour, without using the style's name as a label."
 
 
@@ -66,9 +68,9 @@ def direction_text(**choices):
     if shots == "Continuous Take" or (shots == "none" and single_camera):
         lines.append("One continuous take: each clip is a single unbroken shot from the first frame to the last; "
                      "the camera may move, the shot never changes.")
-    elif shots == "Cuts":
-        lines.append("Cuts: each clip is edited into several shots, each a new angle or moment, with the same "
-                     "people, clothes, positions and light across every cut.")
+    elif shots in CUTS:
+        lines.append(f"Each clip has {CUTS[shots]} shots, each a new angle or moment, with the same people, clothes, "
+                     f"positions and light across every cut.")
     dialogue = c.get("dialogue", "none")
     if dialogue == "No dialogue":
         lines.append("No dialogue: nobody speaks; the story is told through actions, looks and sound only.")
@@ -113,8 +115,9 @@ class DirectorChatDirectionControls(io.ComfyNode):
                 combo("motion_style", "Motion Style", MOTIONS, "How the bodies and the camera move."),
                 combo("visual_look", "Visual Look", LOOKS, "Camera, film and colour treatment. Fixed-camera looks "
                                                            "(CCTV, webcam...) also mean one continuous take."),
-                combo("shots", "Shots", ["Continuous Take", "Cuts"], "One unbroken shot per clip, or cuts with "
-                                                                     "continuity."),
+                combo("shots", "Shots", ["Continuous Take", *CUTS],
+                      "Continuous Take: one unbroken shot per clip. The cut options set how many shots each clip has; "
+                      "heavy cuts suit action or montage, with short lines."),
                 combo("dialogue", "Dialogue", dc.DIALOGUE_OPTIONS, "No dialogue, or the language of every line."),
                 combo("dialogue_density", "Dialogue Density", ["Sparse", "Balanced", "Dense"],
                       "How much they talk. Ignored with No dialogue."),
