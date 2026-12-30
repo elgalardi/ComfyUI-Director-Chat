@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.0 (2026-12-30)
+
+- **Director Chat — Direction Controls** and the chat's `direction` input: the
+  old director's controls (genre, situation, motion, look, shots, dialogue,
+  outfit, wardrobe, hair & makeup, place, body, era) as one short line each
+  after the system prompt. Shots: continuous take or light / medium / heavy cuts.
+- **New system prompt H3 Ref2VA Compact (hybrid)**: the compact I2V/T2V format
+  with the reference labels cited inline, for the Ref2VA node.
+- **Video system prompts** made shorter and general: staging before framing,
+  faces, one action per shot, continuity of changes and chained clips; the
+  180-degree rule (people keep their side of the frame across cuts); no times
+  inside a shot (a time reads as a cut).
+- **Director's Craft** rebuilt around "the scene is one world": why before how,
+  fill the time, two lines per ten seconds; about half the length.
+- Prompt list: chat lines a model puts beside a real H3 prompt are dropped.
+
 ## 1.3.0 (2026-12-24)
 
 - **Video system prompts (Ref2VA, I2V, T2V)**: new rules for chained clips

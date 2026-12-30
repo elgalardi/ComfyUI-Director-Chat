@@ -54,6 +54,13 @@ All in the **Director Chat** category.
     run downloads MiniMax's official Ref2VA guide (its system prompt).
 - **Director Chat — Prompt Preview**: shows a prompt without saving it and
   passes it on.
+- **Director Chat — Direction Controls**: genre, situation, motion style,
+  visual look, shots (continuous take, or light 1-2 / medium 2-4 / heavy 4-6
+  shots per clip), dialogue language and density, outfit style, wardrobe,
+  hair & makeup, environment, body and era. Connect its `direction` to the
+  chat's `direction` input: each choice is one short line after the system
+  prompt for every message; `none` sends nothing. Changes apply from the next
+  run.
 
 Keys belong in the provider node or the environment, never in a shared
 workflow. External providers can charge for use.
@@ -141,9 +148,11 @@ Three tabs:
 - **User**: your own text. The chat starts with an empty system prompt; the
   one you paste decides what it is for and how its prompts are built.
 - Ready-made prompts from `system_prompts/`, written from MiniMax's official
-  H3 prompt guide: H3 Ref2VA (reference to video), H3 I2V (image to video,
-  also first/last frame), H3 T2V (text to video) and H3 Image (text to image
-  and edits). They are shown read-only. Drop a `.txt` in that folder and it
+  H3 prompt guide: H3 Ref2VA (reference to video), H3 Ref2VA Compact
+  (hybrid: the short three-field I2V/T2V format with `<Picture N>`,
+  `<Audio N>` and `<Video N>` cited where they are used, for the Ref2VA node),
+  H3 I2V (image to video, also first/last frame), H3 T2V (text to video) and
+  H3 Image (text to image and edits). They are shown read-only. Drop a `.txt` in that folder and it
   becomes another choice.
 - **Your saved prompts (★)**: press 💾 next to the selector, give a name, and
   the text is saved as `★ name`, ready in any workflow. They live in
@@ -158,14 +167,14 @@ with every message once Director's Craft is added (an
 estimate, ±10%; the exact count is in the grey line under each reply).
 
 **Director's Craft** (Settings tab, off by default) adds a storytelling and
-directing manual after the system prompt for video. It grows a short idea into
-a complete story (the situation's everyday sequence of scenes, a character who
-wants something and leaves changed, or a four-part shape with a small turn when
-there is no conflict, opening and closing images that answer each other), sizes
-it to clips and gives the plan before the prompts; then the craft inside each
-clip (a job for every shot, subtext in the body, rhythm), dialogue and
-performance, intimate scenes and a diagnose-and-repair list that the Auto review
-leans on. Format, continuity and framing rules stay in the system prompts.
+directing manual after the system prompt for video. It is built around one
+idea: every clip lives in a small world where everything belongs (why the
+camera is there, who else is around, what happened just before, why people act
+and dress as they do), and the reason something happens matters more than how
+it looks. It grows a short idea into a story sized to clips and gives the plan
+first; inside each clip every second has something concrete happening; about
+two short lines per ten seconds; intimate scenes and short repairs. Format,
+continuity and framing rules stay in the system prompts.
 It is left out with the H3 Image preset. It lives in `director_craft.txt`;
 edit it to make it yours.
 
