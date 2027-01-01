@@ -49,9 +49,9 @@ _SECTIONS = ("subject_definitions", "summary", "retention_analysis", "detailed_d
 
 
 def h3_seconds(seconds):
-    """H3's real length for a requested length: 24 fps on the 17k+5 frame grid (5 to 362 frames)."""
-    wanted = max(5, int(math.ceil(float(seconds) * 24 - 1e-9)))
-    return min(362, wanted + (5 - wanted % 17) % 17) / 24.0
+    """H3's real length for a requested length, the way SimpleH3Chain makes it (Director Chat's h3_frames)."""
+    from .prompt_chat import h3_frames
+    return h3_frames(seconds) / 24.0
 
 
 GUIDE_URL = ("https://raw.githubusercontent.com/MiniMax-AI/MiniMax-H3/main/skills/h3-prompt-writing/references/"

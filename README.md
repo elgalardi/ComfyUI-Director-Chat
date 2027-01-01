@@ -54,7 +54,8 @@ All in the **Director Chat** category.
     run downloads MiniMax's official Ref2VA guide (its system prompt).
 - **Director Chat — Prompt Preview**: shows a prompt without saving it and
   passes it on.
-- **Director Chat — Direction Controls**: genre, situation, motion style,
+- **Director Chat — Direction Controls**: creativity (literal, faithful,
+  inventive, wild), genre, situation, motion style,
   visual look, shots (continuous take, or light 1-2 / medium 2-4 / heavy 4-6
   shots per clip), dialogue language and density, outfit style, wardrobe,
   hair & makeup, environment, body and era. Connect its `direction` to the
@@ -151,7 +152,9 @@ Three tabs:
   H3 prompt guide: H3 Ref2VA (reference to video), H3 Ref2VA Compact
   (hybrid: the short three-field I2V/T2V format with `<Picture N>`,
   `<Audio N>` and `<Video N>` cited where they are used, for the Ref2VA node),
-  H3 I2V (image to video, also first/last frame), H3 T2V (text to video) and
+  H3 Ref2VA Direct (compact) (the same short format in less than half the
+  words, written as general directing principles that leave the open choices
+  to the director), H3 I2V (image to video, also first/last frame), H3 T2V (text to video) and
   H3 Image (text to image and edits). They are shown read-only. Drop a `.txt` in that folder and it
   becomes another choice.
 - **Your saved prompts (★)**: press 💾 next to the selector, give a name, and
@@ -179,7 +182,8 @@ It is left out with the H3 Image preset. It lives in `director_craft.txt`;
 edit it to make it yours.
 
 The node only adds how the chat works. Connect **Seconds per Scene** for
-video and the LLM is told the scene length.
+video and the LLM is told the scene length: the real length of the clip, on the
+same frame lengths SimpleH3Chain makes (7 s is told as 8.00 s, 192 frames).
 
 ### Three ways to send
 

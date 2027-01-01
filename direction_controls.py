@@ -1,5 +1,5 @@
-"""Director Chat — Direction Controls: the old director's controls (genre, situation, motion, look, dialogue, outfit,
-wardrobe, hair & makeup, place, body, era, shots) as one node. Each choice becomes one plain sentence that Director
+"""Director Chat — Direction Controls: creativity plus the old director's controls (genre, situation, motion, look,
+dialogue, outfit, wardrobe, hair & makeup, place, body, era, shots) as one node. Each choice becomes one plain sentence that Director
 Chat adds after its system prompt; "none" sends nothing, so the director decides from the request."""
 from __future__ import annotations
 
@@ -34,6 +34,13 @@ NEW = {"wardrobe": "Clothes: new outfits, not the ones in the reference pictures
        "body_proportions": "Body build: may differ from the reference pictures; faces and ages stay the same."}
 CUTS = {"Light cuts (1-2 shots)": "1 to 2", "Medium cuts (2-4 shots)": "2 to 4",
         "Heavy cuts (4-6 shots)": "4 to 6"}
+CREATIVITY = {
+    "Literal": "Creativity: literal. Exactly what is asked; no extra events, people or props; plain camera and sound.",
+    "Faithful": "Creativity: faithful. Follow the request closely; add only the staging, camera and sound it needs.",
+    "Inventive": "Creativity: inventive. Keep the request and add fitting surprises: a reveal, a secondary action, a "
+                 "telling sound, a bolder camera move.",
+    "Wild": "Creativity: wild. Bold, surprising but coherent choices in action, camera, light and sound; the "
+            "requested people and action stay."}
 GARMENTS = "describe each garment by what it is, its cut, fabric and colour, without using the style's name as a label."
 
 
@@ -51,6 +58,8 @@ def direction_text(**choices):
     """The block for the LLM ('' when every control is none)."""
     c = {k: str(v or "none").strip() for k, v in choices.items()}
     lines = []
+    if c.get("creativity") in CREATIVITY:
+        lines.append(CREATIVITY[c["creativity"]])
     if not _off(c.get("genre")):
         lines.append(f"Genre: {c['genre']}. The story, tone and ending are those of this genre.")
     if not _off(c.get("situation")):
@@ -61,7 +70,8 @@ def direction_text(**choices):
     if not _off(c.get("motion_style")):
         lines.append(f"Movement: {c['motion_style']}. The bodies and the camera move this way throughout.")
     if not _off(c.get("visual_look")):
-        lines.append(f"Visual look: {c['visual_look']}. Camera, colour and grade follow it throughout.")
+        lines.append(f"Visual look: {c['visual_look']}, written as a few concrete traits of camera, light, colour and "
+                     "texture that agree with each other, over the whole frame.")
     shots = c.get("shots", "none")
     single_camera = (c.get("visual_look") in dc.SINGLE_CAMERA_LOOKS or c.get("genre") in dc.SINGLE_CAMERA_GENRES
                      or c.get("motion_style") in dc.SINGLE_CAMERA_MOTIONS)
@@ -105,7 +115,7 @@ class DirectorChatDirectionControls(io.ComfyNode):
             node_id="DirectorChatDirectionControls",
             display_name="Director Chat — Direction Controls",
             category="Director Chat",
-            search_aliases=["direction controls", "genre", "visual look", "motion style"],
+            search_aliases=["direction controls", "creativity", "genre", "visual look", "motion style"],
             description="Connect to Director Chat's direction input. Each control becomes one sentence after the "
                         "system prompt; none sends nothing. Changes apply from the next run of the workflow. Your "
                         "own words in the chat win.",
@@ -129,6 +139,8 @@ class DirectorChatDirectionControls(io.ComfyNode):
                 combo("body_proportions", "Body Proportions", ["Keep Reference", "Creative Adaptation"],
                       "The body of each reference picture, or changes that keep face and age."),
                 combo("era", "Era", ERAS, "The period of the story's world (clothes, places, objects)."),
+                combo("creativity", "Creativity", list(CREATIVITY),
+                      "How much the director may invent beyond your request."),
             ],
             outputs=[io.String.Output("direction")],
         )

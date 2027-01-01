@@ -386,6 +386,7 @@ async function post(node, action, text = "", images = undefined, extra = {}) {
     const saver = widget(node, "saver")?.value;
     const directorCraft = widget(node, "director_craft")?.value;
     const sendVideo = widget(node, "send_video")?.value;
+    const maxTokens = widget(node, "max_tokens")?.value;
     const references = node.h3chat.full ? readRefs(node) : undefined;
     const audioRefs = node.h3chat.full && widget(node, "audio_refs") ? readAudios(node) : undefined;
     const videoRefs = node.h3chat.full && widget(node, "video_refs") ? readVideos(node) : undefined;
@@ -393,7 +394,7 @@ async function post(node, action, text = "", images = undefined, extra = {}) {
     try {
         const r = await api.fetchApi("/directorchat/action", {
             method: "POST", headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({node: node.h3chat.execId, action, text, system, system_preset: systemPreset, director_craft: directorCraft, send_video: sendVideo, reasoning, saver, images, references, script,
+            body: JSON.stringify({node: node.h3chat.execId, action, text, system, system_preset: systemPreset, director_craft: directorCraft, send_video: sendVideo, reasoning, max_tokens: maxTokens, saver, images, references, script,
                                   audio_refs: audioRefs, video_refs: videoRefs, ...extra}),
         });
         const data = await r.json();
@@ -702,7 +703,9 @@ function continueSeconds(node) {
     const seconds = Number(widget(node, "seconds_per_scene")?.value);
     if (!masked || !seconds) return null;
     const wanted = Math.max(5, Math.ceil(seconds * 24 - 1e-9));
-    const total = Math.min(362, wanted + ((5 - wanted % 17) % 17 + 17) % 17);
+    // SimpleH3Chain's lengths: 17k+5 and on the audio grid (39, 90, 141, 192...), nearest one, the longer on a tie
+    let total = 39;
+    for (let n = 39; n <= 3592; n += 51) if (Math.abs(n - wanted) <= Math.abs(total - wanted)) total = n;
     return total > 39 ? {whole: total / 24, head: 39 / 24, fresh: (total - 39) / 24} : null;
 }
 

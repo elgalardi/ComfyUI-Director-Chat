@@ -55,6 +55,16 @@ class ClipLLMConnection(FakeLLM):  # same class name as the local CLIP connectio
 
 @unittest.skipIf(chat is None, "ComfyUI not importable")
 class PromptChatTests(unittest.TestCase):
+    def test_prompt_split_at_sections_is_joined(self):
+        body = "integrated_multimodal_description: [Shot 1] " + "a woman waits by the window " * 10
+        out = chat.clean_prompt_list([body, "overall_soundscape: Rain on the glass and a distant train passing.",
+                                      "non_diegetic_music: N/A"])
+        self.assertEqual(len(out), 1)
+        self.assertIn("overall_soundscape: Rain", out[0])
+        self.assertTrue(out[0].rstrip().endswith("non_diegetic_music: N/A"))
+        whole = body + "\n\noverall_soundscape: Rain.\n\nnon_diegetic_music: N/A"
+        self.assertEqual(len(chat.clean_prompt_list([whole, whole])), 2)
+
     def drive(self, node, actions, state=None, llm=None, settings=None, bin=True):
         result = {}
         settings = settings or {"system": "SYS", "seconds": 10.0}
@@ -272,6 +282,32 @@ class PromptChatTests(unittest.TestCase):
         chat.answer(llm, "S", [{"role": "user", "text": "hola", "mode": "chat"}], [], 2000)
         self.assertEqual(llm.payloads[0]["max_tokens"], 2000)
 
+    def test_cut_off_prompt_is_not_taken_as_finished(self):
+        class CutPrompt(FakeLLM):
+            def h3_chat_completion(self, payload):
+                self.payloads.append(payload)
+                if len(self.payloads) == 1:
+                    return {"choices": [{"message": {"content": "Here.\n[PROMPT]\nintegrated_multimodal_description: "
+                                                                "[Shot 1] She starts to"}, "finish_reason": "length"}]}
+                return {"choices": [{"message": {"content": "Here.\n[PROMPT]\nintegrated_multimodal_description: "
+                                                            "[Shot 1] She starts to walk.\n[/PROMPT]"}}]}
+        llm = CutPrompt([])
+        llm.plain = True
+        try:
+            reply, prompts = chat.answer(llm, "S", [{"role": "user", "text": "go", "mode": "prompt"}], [], 2000)
+        except RuntimeError:
+            reply, prompts = "", []
+        self.assertEqual(len(llm.payloads), 2)  # retried, not kept
+        if prompts:
+            self.assertTrue(prompts[0].endswith("walk."))
+
+    def test_video_refused_only_on_video_errors(self):
+        self.assertTrue(chat.video_refused(RuntimeError("HTTP 400: video input is not supported")))
+        self.assertTrue(chat.video_refused(RuntimeError("HTTP 400 Bad Request")))
+        for text in ("Read timed out", "HTTP 402 insufficient credits", "HTTP 503 Service Unavailable",
+                     "HTTP 429 rate limit"):
+            self.assertFalse(chat.video_refused(RuntimeError(text)), text)
+
     def test_close_stage_and_saver_mode(self):
         long = "subject_definitions:\n" + "word " * 300
         messages = [{"role": "user", "text": "a"}, {"role": "assistant", "text": "one", "prompts": [long + "ONE"]},
@@ -359,6 +395,8 @@ class PromptChatTests(unittest.TestCase):
         self.assertEqual(chat.continue_overlap({"1": {"class_type": "KSampler"}}), 0)
         self.assertEqual(chat.continue_overlap(None), 0)
         self.assertEqual(chat.h3_frames(10), 243)
+        self.assertEqual([chat.h3_frames(x) for x in (3, 5, 7, 12, 15, 20, 30)], [90, 141, 192, 294, 345, 498, 702])
+        self.assertIn("29.25 s long", chat.overlap_note(30, 39))  # past 15 s, the real length, not a 362 cap
         note = chat.overlap_note(10, 39)
         self.assertIn("10.12 s long", note)
         self.assertIn("first 1.6 s", note)
@@ -526,7 +564,7 @@ class PromptChatTests(unittest.TestCase):
 
     def test_director_craft_follows_the_system_prompt_for_video(self):
         craft = chat.load_craft()
-        self.assertIn("GOLDEN RULES", craft)
+        self.assertIn("THE SCENE IS ONE WORLD", craft)
         ref = chat.resolve_system("H3 Ref2VA (reference to video)", "", True)
         self.assertTrue(ref.startswith("You write prompts for MiniMax H3"))
         self.assertTrue(ref.endswith(craft))
@@ -642,10 +680,11 @@ class PromptChatTests(unittest.TestCase):
     def test_skill_input_only_on_the_full_chat(self):
         full = [i.id for i in chat.DirectorChat.define_schema().inputs]
         simple = [i.id for i in chat.DirectorChatSimple.define_schema().inputs]
-        self.assertEqual(full[-9:], ["skill", "references", "script", "system_preset", "director_craft", "send_video", "audio_refs", "video_refs", "saver"])
+        self.assertEqual(full[-10:], ["skill", "references", "script", "system_preset", "director_craft", "send_video",
+                                      "audio_refs", "video_refs", "saver", "direction"])
         self.assertNotIn("reference_images", full)  # the full chat has its own pictures
-        self.assertEqual(simple[-8:], ["skill", "references", "script", "system_preset", "director_craft",
-                                       "audio_refs", "video_refs", "saver"])  # Simple: same chat, no Clip Bin
+        self.assertEqual(simple[-9:], ["skill", "references", "script", "system_preset", "director_craft",
+                                       "audio_refs", "video_refs", "saver", "direction"])  # Simple: same chat, no Clip Bin
         outputs = [o.id for o in chat.DirectorChat.define_schema().outputs]
         self.assertEqual(outputs, ["edit_prompt", "continuous_scene_count", "continue", "references"])
         opened = [o.id for o in chat.DirectorChatReferences.define_schema().outputs]
@@ -1028,6 +1067,7 @@ class PromptChatTests(unittest.TestCase):
             tail = ["system_preset", "director_craft"] + (["send_video"] if cls.BIN else [])
             if cls.SKILLS:
                 tail += ["audio_refs", "video_refs", "saver"]
+            tail += ["direction"]
             self.assertEqual(inputs[-len(tail):], tail)  # last: saved workflows keep their values
             defaults = {i.id: getattr(i, "default", None) for i in cls.define_schema().inputs}
             self.assertEqual(defaults["system_preset"], "H3 Ref2VA (reference to video)")  # a new chat: Ref2VA

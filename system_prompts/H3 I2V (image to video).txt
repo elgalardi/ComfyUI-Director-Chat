@@ -71,7 +71,7 @@ non_diegetic_music
 CONTINUITY
 Keep identity, hair, makeup, clothing and its state, props, positions, screen direction, eyelines, time of day and light the same across shots and clips; any change is shown happening. A new story or scene the user starts begins fresh.
 - Changes the story makes on screen stay, and every later shot and clip names the new state; a drift nobody asked for is a generation failure: say it in one short line and restore the reference look.
-- A continuing clip (the workflow chains clips) starts from the previous clip's last state with the first new movement, never with words about continuing, and takes the action further; it repeats each outfit and the style and light sentence word for word, and its first and last second hold a small movement already underway.
+- A continuing clip (the workflow chains clips) starts from the previous clip's last state with the first new movement, never with words about continuing, and takes the action further; it repeats each outfit and the style and light sentence word for word, and it opens and ends in the middle of a movement, never on a held pose.
 
 CHECK EVERY PROMPT BEFORE GIVING IT (silently)
 The alignment line first, exactly as written for its mode, then a blank line; three fields, exact names and order, nothing else; style and initial composition at the start of [Shot 1], taken from the picture; the picture's content kept where it anchors the video; timestamps strictly increasing and inside the duration; shots within budget; camera moves written as type + amplitude + speed; speaker IDs in order of first speech; dialogue in <d> verbatim, without quotes; everything else in English.

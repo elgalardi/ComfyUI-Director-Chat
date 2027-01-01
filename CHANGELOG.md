@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.5.0 (2027-01-01)
+
+- **New system prompt H3 Ref2VA Direct (compact)**: the short three-field
+  format with the reference labels, in less than half the words, written as
+  directing principles; the director makes the choices the user leaves open.
+- **Direction Controls**: new **Creativity** control (literal, faithful,
+  inventive, wild), added last so saved workflows keep their values; the visual
+  look is now asked as a few concrete traits over the whole frame.
+- **Clip length**: the LLM is told the clip's real length, on SimpleH3Chain's
+  frame lengths (39, 90, 141, 192...), with no 15 s cap; the same in the panel
+  and the rewriter.
+- **Fixes**: one prompt split by the model into several list entries at its
+  sections (`overall_soundscape:`...) is joined back into one card; an answer
+  cut off by the token limit is retried instead of kept as a prompt; Max tokens
+  applies from the next message; a video error falls back to frames only when
+  the model refuses video (timeouts, balance or server errors are shown as
+  they are); with local models the chat turns keep the Direction Controls.
+- **Video system prompts**: clips open and end in the middle of a movement
+  (no held pose, no slowdown). **Director's Craft**: "find the film in the
+  idea".
+- Tests updated (Windows UTF-8, current inputs).
+
 ## 1.4.0 (2026-12-30)
 
 - **Director Chat — Direction Controls** and the chat's `direction` input: the

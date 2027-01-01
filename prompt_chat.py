@@ -272,10 +272,14 @@ def continue_overlap(graph):
     return MASKED_CONTEXT_FRAMES if simple else 0
 
 
+H3_MAX_FRAMES = 3592  # largest 17k+5 length H3's socket takes
+
+
 def h3_frames(seconds):
-    """The frames H3 makes for a length in seconds (24 fps, rounded up to its 17k+5 grid, 362 at most)."""
+    """The frames a clip of this length really has, the way SimpleH3Chain makes it: 24 fps, on the lengths that are
+    both 17k+5 and on the audio grid (39, 90, 141, 192, 243...), nearest one, the longer on a tie."""
     wanted = max(5, int(math.ceil(float(seconds) * 24 - 1e-9)))
-    return min(362, wanted + (5 - wanted % 17) % 17)
+    return min(range(39, H3_MAX_FRAMES + 1, 51), key=lambda n: (abs(n - wanted), -n))
 
 
 def overlap_note(seconds, overlap):
@@ -659,6 +663,16 @@ def clean_prompt_list(prompts):
     scraps a model leaves beside a real prompt ("reply_debug_placeholder") are dropped."""
     fixed = [_SECTION_FIX.sub(lambda m: re.sub(r"[ -]+", "_", m.group(1).lower()).replace("nondiegetic", "non_diegetic")
                               + ":", p) for p in prompts]
+    # a model sometimes splits one prompt into list entries at its sections: an entry that starts with a later
+    # section (overall_soundscape:, summary:...) belongs to the prompt before it
+    joined = []
+    for prompt in fixed:
+        first = _SECTION_FIX.match(prompt.lstrip())
+        if joined and first and first.group(1).lower() not in _FIRST_SECTIONS:
+            joined[-1] = joined[-1].rstrip() + "\n\n" + prompt.strip()
+        else:
+            joined.append(prompt)
+    fixed = joined
     if any(len(p) >= 200 for p in fixed):
         fixed = [p for p in fixed if len(p.strip()) >= 40]
     # a model sometimes puts its reply ("reply: ...", "Listo...") in the prompt list too: once one entry is a real
@@ -666,6 +680,9 @@ def clean_prompt_list(prompts):
     if any(_SECTION_FIX.search(p) for p in fixed):
         fixed = [p for p in fixed if _SECTION_FIX.search(p)]
     return fixed
+
+
+_FIRST_SECTIONS = ("integrated_multimodal_description", "subject_definitions")
 
 
 _SCHEMA_KEYS = {"reply", "prompts", "prompt_clips", "script", "breakdown", "verdict", "problem", "continue"}
@@ -1962,6 +1979,18 @@ def _connected_pictures(grown, legacy=None):
     return [slots[name] for name in sorted(slots, key=order) if _frames(slots[name])][:MAX_PICTURES]
 
 
+_NOT_VIDEO = re.compile(r"time ?out|timed out|credit|balance|quota|payment|insufficient|rate.?limit|\b429\b|"
+                        r"\b5\d\d\b|overload|connect|unavailable|unauthori[sz]ed|\b40[13]\b", re.I)
+_VIDEO_WORDS = re.compile(r"video|modalit|content.?type|media|unsupported|not support|invalid|input|bad request|"
+                          r"\b4(00|15|22)\b", re.I)  # with a video attached, a bare 400 is most likely about it
+
+
+def video_refused(error):
+    """An error that says the model does not take video (and not a timeout, balance, limit or server error)."""
+    text = f"{type(error).__name__}: {error}"
+    return not _NOT_VIDEO.search(text) and bool(_VIDEO_WORDS.search(text))
+
+
 LOCAL_LLMS = ("H3OllamaModelConnection", "ClipLLMConnection", "QwenLocalConnection")
 # Chat with a small local model: the full format rules make it write a prompt even to "hello", so a Chat turn gets
 # a short director brief instead; the full rules come with Prompt and Continue.
@@ -2073,7 +2102,8 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
     plain = _plain_mode(llm)
     asked = next((m for m in reversed(messages) if m["role"] == "user"), {})
     if type(llm).__name__ in LOCAL_LLMS and asked.get("mode") == "chat" and not auto and script is None:
-        system = LITE_CHAT
+        controls = str(system or "").find("DIRECTION CONTROLS")
+        system = LITE_CHAT + ("\n\n" + str(system)[controls:] if controls >= 0 else "")  # the controls still hold
     length = f"\n\nLENGTH: every video prompt is for one {float(seconds):g}-second scene." if seconds else ""
     count = sum(1 for part in pictures_content or [] if part.get("type") == "image_url")
     missing = ("say you cannot see it and ask the user to add it to the reference pictures of the chat node"
@@ -2214,7 +2244,7 @@ def answer(llm, system, messages, pictures_content, max_tokens, temperature=0.7,
             raise
         said = parse_full(text)
         finish = str((((result or {}).get("choices") or [{}])[0] or {}).get("finish_reason") or "").lower()
-        return None if finish in ("length", "max_tokens") and not said["prompts"] else said
+        return None if finish in ("length", "max_tokens") else said  # cut off: even a prompt in it is unfinished
 
     out = ask_once(payload)
     if out is None and tokens < CUT_OFF_RETRY_TOKENS:  # cut off: once more with room to spare, without asking
@@ -2332,7 +2362,7 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
             video = bool(settings.get("video")) and takes_video(llm) and not session.get("video_off")
             ask = lambda with_video: answer(  # noqa: E731
                 llm, with_direction(settings.get("system"), settings.get("direction")), session["messages"],
-                content, max_tokens,
+                content, settings.get("max_tokens") or max_tokens,
                 seconds=settings.get("seconds"), reasoning=settings.get("reasoning", False),
                 auto_pictures=settings.get("auto_pictures", False), continuation=settings.get("continuation", False), overlap=settings.get("overlap", 0),
                 script=settings.get("script"), extras=extras, auto=auto, video=with_video,
@@ -2342,7 +2372,7 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
             try:
                 said, prompts = ask(video)
             except Exception as error:  # noqa: BLE001 - a model that does not take video: frames only from now on
-                if not extras.get("video_sent"):
+                if not extras.get("video_sent") or not video_refused(error):
                     raise
                 session["video_off"] = True
                 extras.clear()
@@ -2387,7 +2417,7 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
         session["calls"] += 1
         content = reference_content(settings.get("references") or []) if live else pictures_content
         try:
-            text, breakdown = write_script(llm, request, content, max(max_tokens, 4000),
+            text, breakdown = write_script(llm, request, content, max(settings.get("max_tokens") or max_tokens, 4000),
                                            settings.get("reasoning", False))
             script = apply_script_change(script, text, breakdown or None)
             script["draft"], script["error"] = True, ""
@@ -2525,7 +2555,7 @@ def run_chat(node, state, llm, settings, pictures_content, max_tokens, interrupt
                 action, text, changes = session["inbox"].get(timeout=poll)
             except queue.Empty:
                 continue
-            settings.update({key: changes[key] for key in ("system", "reasoning", "video", "saver")
+            settings.update({key: changes[key] for key in ("system", "reasoning", "video", "saver", "max_tokens")
                              if changes.get(key) is not None})
             if live and changes.get("references") is not None:
                 settings["references"] = clean_references(changes["references"])
@@ -2949,6 +2979,10 @@ def _register_routes():
             settings["video"] = bool(data["send_video"])
         if data.get("saver") is not None:
             settings["saver"] = bool(data["saver"])
+        try:
+            settings["max_tokens"] = max(256, min(16000, int(data["max_tokens"])))
+        except (KeyError, TypeError, ValueError):
+            pass
         if isinstance(data.get("references"), list):
             settings["references"] = data["references"]
         if isinstance(data.get("audio_refs"), list):

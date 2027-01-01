@@ -6,7 +6,7 @@ import re
 import unittest
 
 
-tree = ast.parse((Path(__file__).resolve().parents[1] / "llm_providers.py").read_text())
+tree = ast.parse((Path(__file__).resolve().parents[1] / "llm_providers.py").read_text(encoding="utf-8"))
 function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_local_qwen_json")
 scope = {"json": json, "re": re}
 exec(compile(ast.Module(body=[function], type_ignores=[]), "local_qwen_json", "exec"), scope)
