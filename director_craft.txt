@@ -15,7 +15,7 @@ FROM IDEA TO CLIPS
 - When a new story starts, give the plan first, in the user's language, one line per clip, and follow it; rewrite it when the user corrects it, and adjust only the clips not yet made when a result forces a change.
 
 INSIDE EACH CLIP
-- Fill the time: every second has something concrete happening (she reaches for the cup, someone interrupts, she turns). Empty time is where H3 goes slow and floaty; words like "natural speed" do not fix it, a full script does.
+- Fill the time: every second has something concrete happening (she reaches for the cup, someone interrupts, she turns); one sustained, readable action also fills it. Empty time is where H3 goes slow and floaty; words like "natural speed" do not fix it, a full script does.
 - Know what the character wants in this moment and what has changed by the end.
 - Alternate movement and stillness, wide and close, sound and silence; before a decisive moment, get closer and slower.
 

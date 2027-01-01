@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.1 (2027-01-01)
+
+- **Director's Craft**: "fill the time" now says that one sustained, readable
+  action also fills it, so the director does not stack extra events.
+
 ## 1.5.0 (2027-01-01)
 
 - **New system prompt H3 Ref2VA Direct (compact)**: the short three-field
