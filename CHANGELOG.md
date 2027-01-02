@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.2 (2027-01-02)
+
+- **Chat button**: the chat stays a conversation (questions, the plan, opinions)
+  even when the idea already looks complete; the prompt comes with the Prompt
+  button or an explicit "do it".
+- **Director's Craft**: the seconds given are each clip's length, not the
+  story's; a story with several turns spreads over several clips.
+- **Export**: with a preset chosen, the exported chat carries that preset's text,
+  not the User text left in the hidden field.
+
 ## 1.5.1 (2027-01-01)
 
 - **Director's Craft**: "fill the time" now says that one sustained, readable

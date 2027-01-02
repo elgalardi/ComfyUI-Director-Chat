@@ -481,7 +481,7 @@ class PromptChatTests(unittest.TestCase):
         result = self.drive("51", [("send", "hazlo", {"mode": "chat"}), ("use", "P")], llm=llm)
         _, messages, _ = result["out"]
         self.assertEqual(messages[1]["prompts"], ["ASKED"])
-        self.assertIn("CHAT: the user wants to talk", llm.payloads[0]["messages"][-1]["content"][0]["text"]
+        self.assertIn("CHAT: the user is talking the idea through", llm.payloads[0]["messages"][-1]["content"][0]["text"]
                       if isinstance(llm.payloads[0]["messages"][-1]["content"], list)
                       else llm.payloads[0]["messages"][-1]["content"])
         self.assertEqual(messages[0]["mode"], "chat")
@@ -491,7 +491,7 @@ class PromptChatTests(unittest.TestCase):
                                    ("use", "P")], llm=llm)
         sent = json.dumps(llm.payloads[1]["messages"])
         self.assertIn("PROMPT: write at least one", sent)
-        self.assertNotIn("CHAT: the user wants to talk", sent)
+        self.assertNotIn("CHAT: the user is talking the idea through", sent)
         self.assertIn("Do not ask for permission", sent)
 
     def test_prompt_with_auto_opens_then_carries_on(self):

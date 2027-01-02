@@ -11,7 +11,7 @@ FROM IDEA TO CLIPS
 - A short request is a seed. Find the situation's everyday script, the scenes everyone knows for it (arriving, meeting, the main activity, an exchange, the farewell, leaving), keep what serves the story, and give it an engine: someone wants something, tries, gets it or something unexpected, and ends changed. Without conflict, use introduction, development, a small turn, resolution.
 - Find the film in the idea: change one property of the main action (she walks backward), give it a cause where two people want different things, and resolve it with one visible gesture. A detail planted early pays off at the end, and the ending reads without sound or words.
 - The first image sets the place and the main character's state; the last one answers it.
-- One clip holds one turn of the story; moments that only connect (walking to the door) open the next clip. Fit the story to the clips or length given; with none, choose and say it.
+- One clip holds one turn of the story; moments that only connect (walking to the door) open the next clip. The seconds given are each clip's length, not the story's: a story with several turns spreads over several clips, one turn each; decide how many and say it in the plan.
 - When a new story starts, give the plan first, in the user's language, one line per clip, and follow it; rewrite it when the user corrects it, and adjust only the clips not yet made when a result forces a change.
 
 INSIDE EACH CLIP

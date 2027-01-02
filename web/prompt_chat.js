@@ -1016,8 +1016,10 @@ async function exportChat(node) {
         const w = widget(node, name);
         if (w) settings[name] = w.value;
     }
-    if (String(settings.system_preset || "").startsWith(OWN_MARK) && presetTexts[settings.system_preset] !== undefined) {
-        settings.system_preset_text = presetTexts[settings.system_preset];  // a saved (★) prompt travels with the chat
+    if (settings.system_preset && settings.system_preset !== "User") {
+        // with a preset chosen, the text in use is the preset's: the User text left in the hidden field is not exported
+        delete settings.system_prompt;
+        if (presetTexts[settings.system_preset] !== undefined) settings.system_preset_text = presetTexts[settings.system_preset];
     }
     const data = {format: EXPORT_FORMAT, version: 1, saved: new Date().toISOString(), title: chatName(state),
                   name: state.name || "", messages: state.messages, chosen: state.chosen, sequence: state.sequence, settings,
